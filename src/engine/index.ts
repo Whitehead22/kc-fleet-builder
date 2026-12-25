@@ -20,3 +20,5 @@ export function isExtraOperation(mapId: MapId): boolean {
 }
 
 export * from './calculators';
+export * from './routing';
+export * from './simulator';

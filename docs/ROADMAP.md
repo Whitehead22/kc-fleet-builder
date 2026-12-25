@@ -24,7 +24,7 @@ Run `pnpm sync:data` to fetch and pin the MIT-licensed vendor assets locally int
 
 - [x] **Phase 0**: Environment setup, Vite + React + TypeScript + Vitest scaffold, `sync:data` script, and `.agents/environment.json`.
 - [x] **Phase 1**: Master data loaders, `.kc3` + FleetAnalysis parsers, and core stat calculators (Fighter Power, `e33` LoS, OASW, AACI, Speed).
-- [ ] **Phase 2**: Declarative map definitions & routing rules for Worlds 1–7 + Web Worker wrapper around `kancolle-replay`.
+- [x] **Phase 2**: Declarative map definitions & routing rules for Worlds 1–7 + Web Worker wrapper around `kancolle-replay`.
 - [ ] **Phase 3**: Autonomous ship selection, equipment solver, and simulation-guided local search optimizer.
 - [ ] **Phase 4**: Full localhost UI (arsenal upload, progress view, ranked fleet comparison, DeckBuilder & Simulator export).
 - [ ] **Phase 5**: Sortie quest presets, LBAS/Support Expeditions (for 6-4, 6-5, 7-4, 7-5), and accuracy benchmarks.
