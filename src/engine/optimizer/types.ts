@@ -1,7 +1,9 @@
 import type { MasterShip } from '../../data/masterData';
 import type { MapId, OwnedEquipment, OwnedShip, ShipSpeed, SimulationSummary } from '../../types/domain';
+import type { QuestComplianceSummary } from '../quests/presets';
 import type { RoutingEvaluation } from '../routing/types';
 import type { SimFormation, SimSortieConfig } from '../simulator/types';
+import type { LbasPlan, SupportPlans } from './lbasAndSupport';
 
 export type MoraleMode = 'normal' | 'sparkled';
 
@@ -39,6 +41,10 @@ export interface OptimizerConstraints {
   readonly moraleMode?: MoraleMode;
   readonly phase?: number;
   readonly maxFleetSize?: number;
+  readonly questPresetId?: string;
+  readonly enableLbas?: boolean;
+  readonly enableNodeSupport?: boolean;
+  readonly enableBossSupport?: boolean;
 }
 
 export interface OptimizerBudget {
@@ -83,6 +89,9 @@ export interface FleetCandidatePlan {
   /** Per-node formation override (e.g. Vanguard=6 or Line Ahead=1 on pre-boss nodes) */
   readonly nodeFormations: Readonly<Record<string, SimFormation>>;
   readonly notes: readonly string[];
+  readonly lbasPlan?: LbasPlan | null;
+  readonly supportPlans?: SupportPlans | null;
+  readonly questCompliance?: QuestComplianceSummary | null;
 }
 
 export type ParetoTag = 'best-s-rank' | 'best-clear' | 'most-efficient';

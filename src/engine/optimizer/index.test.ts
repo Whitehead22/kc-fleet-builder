@@ -138,4 +138,86 @@ describe('optimizeFleetForMap end-to-end integration', () => {
     expect(result.bestClear).not.toBeNull();
     expect(result.mostEfficient).not.toBeNull();
   });
+
+  it('enforces quest preset compliance end-to-end across Stage 1 and Stage 2 (Bm7 on 2-5)', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = createDemoArsenal();
+
+    const result = await optimizeFleetForMap({
+      mapId: '2-5',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: { moraleMode: 'normal', questPresetId: 'Bm7' },
+      budget: {
+        stage1Candidates: 2,
+        stage1Runs: 6,
+        stage2TopN: 1,
+        stage2Runs: 8,
+        maxLocalSwaps: 2,
+      },
+    });
+
+    expect(result.bestSRank).not.toBeNull();
+    for (const verified of result.allVerified) {
+      expect(verified.candidate.questCompliance?.presetId).toBe('Bm7');
+      expect(verified.candidate.questCompliance?.ok).toBe(true);
+      expect(verified.candidate.questCompliance?.violations).toEqual([]);
+      expect(verified.candidate.ships[0]?.masterShip.type).toBe('DD');
+    }
+  });
+
+  it('plans LBAS and Boss Support on 6-5 end-to-end against kancolle-replay without duplicate assets', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { assertNoDuplicateSortieAssets } = await import('./lbasAndSupport');
+    const { buildSortieConfigForCandidate } = await import('./index');
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = createDemoArsenal();
+
+    const result = await optimizeFleetForMap({
+      mapId: '6-5',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: {
+        moraleMode: 'normal',
+        enableLbas: true,
+        enableBossSupport: true,
+      },
+      budget: {
+        stage1Candidates: 2,
+        stage1Runs: 6,
+        stage2TopN: 1,
+        stage2Runs: 8,
+        maxLocalSwaps: 1,
+      },
+    });
+
+    expect(result.bestSRank).not.toBeNull();
+    const winner = result.bestSRank!.candidate;
+    expect(winner.lbasPlan).not.toBeNull();
+    expect(winner.lbasPlan!.squadrons.length).toBeGreaterThanOrEqual(1);
+    expect(winner.supportPlans?.fleetSupportB).toBeDefined();
+
+    assertNoDuplicateSortieAssets(
+      {
+        ships: winner.ships,
+        lbasPlan: winner.lbasPlan,
+        supportPlans: winner.supportPlans,
+      },
+      masterCatalog,
+    );
+
+    const config = buildSortieConfigForCandidate(winner, enemyCatalog, 10, {
+      moraleMode: 'normal',
+      enableLbas: true,
+      enableBossSupport: true,
+    });
+    expect(config.lbas?.length).toBe(winner.lbasPlan!.lbas.length);
+    expect(config.nodes.some((n) => Array.isArray(n.lbas) && n.lbas.length > 0)).toBe(true);
+    expect(config.fleetSupportB?.ships.length).toBeGreaterThanOrEqual(2);
+  });
 });

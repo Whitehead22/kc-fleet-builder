@@ -13,6 +13,8 @@ import type { MasterDataCatalog } from './data/masterData';
 import {
   SimulatorPool,
   createBrowserSimulatorWorker,
+  getQuestPreset,
+  isLbasMap,
   optimizeFleetForMap,
 } from './engine';
 import type {
@@ -78,6 +80,10 @@ export function App() {
   const [phase, setPhase] = useState<number>(1);
   const [moraleMode, setMoraleMode] = useState<MoraleMode>('normal');
   const [precisionPreset, setPrecisionPreset] = useState<PrecisionPreset>('fast');
+  const [questPresetId, setQuestPresetId] = useState<string>('');
+  const [enableLbas, setEnableLbas] = useState<boolean>(() => isLbasMap('2-5'));
+  const [enableNodeSupport, setEnableNodeSupport] = useState<boolean>(false);
+  const [enableBossSupport, setEnableBossSupport] = useState<boolean>(false);
 
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState<OptimizerProgress | null>(null);
@@ -104,7 +110,7 @@ export function App() {
         setDataError(
           err instanceof Error
             ? err.message
-            : 'Failed to load master game data. Run `pnpm sync:data` and reload.',
+            : 'Failed to load master game data. Run `pnpm sync:data` and restart `pnpm dev`.',
         );
       });
     return () => {
@@ -150,11 +156,36 @@ export function App() {
     saveExcludedShipIds([]);
   }, []);
 
-  const handleMapChange = useCallback((nextMap: MapId) => {
-    setMapId(nextMap);
-    setPhase(1);
-    setRunError(null);
-  }, []);
+  const handleMapChange = useCallback(
+    (nextMap: MapId) => {
+      setMapId(nextMap);
+      setPhase(1);
+      setEnableLbas(isLbasMap(nextMap));
+      setQuestPresetId((prevId) => {
+        if (!prevId) return '';
+        const preset = getQuestPreset(prevId);
+        return preset && preset.mapIds.includes(nextMap) ? prevId : '';
+      });
+      setRunError(null);
+    },
+    [],
+  );
+
+  const handleQuestPresetChange = useCallback(
+    (nextQuestId: string) => {
+      setQuestPresetId(nextQuestId);
+      setRunError(null);
+      if (!nextQuestId) return;
+      const preset = getQuestPreset(nextQuestId);
+      if (preset && preset.mapIds.length > 0 && !preset.mapIds.includes(mapId)) {
+        const nextMap = preset.mapIds[0]!;
+        setMapId(nextMap);
+        setPhase(1);
+        setEnableLbas(isLbasMap(nextMap));
+      }
+    },
+    [mapId],
+  );
 
   const handleCancel = useCallback(() => {
     cancelledRef.current = true;
@@ -205,6 +236,10 @@ export function App() {
           excludedShipInstanceIds: excludedIds,
           moraleMode,
           phase,
+          questPresetId: questPresetId || undefined,
+          enableLbas,
+          enableNodeSupport,
+          enableBossSupport,
         },
         budget: PRECISION_BUDGETS[precisionPreset],
         onProgress: (p) => {
@@ -238,6 +273,10 @@ export function App() {
     moraleMode,
     phase,
     precisionPreset,
+    questPresetId,
+    enableLbas,
+    enableNodeSupport,
+    enableBossSupport,
   ]);
 
   const handleCopyDeckBuilder = useCallback(
@@ -255,11 +294,24 @@ export function App() {
       const json = exportToSimulatorJson(candidate, enemyCatalog, 1000, {
         moraleMode,
         phase,
+        questPresetId: questPresetId || undefined,
+        enableLbas,
+        enableNodeSupport,
+        enableBossSupport,
       });
       const ok = await copyTextToClipboard(json);
       showToast(ok ? 'Copied Sortie Simulator JSON to clipboard.' : 'Clipboard copy failed.');
     },
-    [enemyCatalog, moraleMode, phase, showToast],
+    [
+      enemyCatalog,
+      moraleMode,
+      phase,
+      questPresetId,
+      enableLbas,
+      enableNodeSupport,
+      enableBossSupport,
+      showToast,
+    ],
   );
 
   const dataReady = Boolean(masterCatalog && enemyCatalog);
@@ -294,7 +346,16 @@ export function App() {
 
       {dataError && (
         <div className="banner banner-error" role="alert">
-          {dataError}
+          <strong>Master game data could not be loaded.</strong>
+          <div style={{ marginTop: '0.35rem' }}>
+            The compiled community data in <code>public/vendor/</code> is missing or stale (common on
+            a fresh clone). Run <code>pnpm sync:data</code> once while online, then restart{' '}
+            <code>pnpm dev</code> (it auto-runs <code>scripts/ensure-data.mjs</code> via{' '}
+            <code>predev</code>) and reload this page.
+          </div>
+          <div style={{ marginTop: '0.35rem', opacity: 0.75, fontSize: '0.85em' }}>
+            Details: {dataError}
+          </div>
         </div>
       )}
 
@@ -340,6 +401,14 @@ export function App() {
             onMoraleModeChange={setMoraleMode}
             precisionPreset={precisionPreset}
             onPrecisionPresetChange={setPrecisionPreset}
+            questPresetId={questPresetId}
+            onQuestPresetChange={handleQuestPresetChange}
+            enableLbas={enableLbas}
+            onEnableLbasChange={setEnableLbas}
+            enableNodeSupport={enableNodeSupport}
+            onEnableNodeSupportChange={setEnableNodeSupport}
+            enableBossSupport={enableBossSupport}
+            onEnableBossSupportChange={setEnableBossSupport}
             isRunning={isRunning}
             canRun={canRun}
             progress={progress}

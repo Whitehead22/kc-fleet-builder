@@ -89,6 +89,13 @@ const DEMO_SHIP_SEEDS: readonly DemoShipSeed[] = [
 
   // AS (1)
   { masterId: 184, level: 75, luck: 20, slots: 3, hasExSlot: false }, // Taigei
+
+  // Phase 5 quest & support additions
+  { masterId: 192, level: 92, luck: 20, slots: 4, hasExSlot: true },  // Nachi Kai 2 (CA)
+  { masterId: 194, level: 93, luck: 22, slots: 4, hasExSlot: true },  // Haguro Kai 2 (CA)
+  { masterId: 464, level: 94, luck: 37, slots: 3, hasExSlot: true },  // Kasumi Kai 2 (DD)
+  { masterId: 321, level: 91, luck: 30, slots: 4, hasExSlot: true },  // Ooyodo Kai (CL)
+  { masterId: 152, level: 95, luck: 14, slots: 4, hasExSlot: false }, // Kirishima Kai 2 (FBB)
 ];
 
 const DEMO_EQUIPMENT_BATCHES: readonly DemoEquipBatch[] = [
@@ -184,6 +191,17 @@ const DEMO_EQUIPMENT_BATCHES: readonly DemoEquipBatch[] = [
   { masterId: 74, count: 2, stars: 4 },  // Searchlight
   { masterId: 101, count: 2, stars: 0 }, // Star Shell
   { masterId: 129, count: 2, stars: 0 }, // Skilled Lookouts
+
+  // Land-Based Air Squadron (LBAS) aircraft
+  { masterId: 169, count: 4, stars: 0, ace: 7 }, // Type 1 Land-based Attack Aircraft (r=9)
+  { masterId: 180, count: 2, stars: 0, ace: 7 }, // Type 1 Land-based Attack Aircraft Model 22A (r=10)
+  { masterId: 186, count: 2, stars: 0, ace: 7 }, // Type 1 Land-based Attack Aircraft Model 34 (r=8)
+  { masterId: 187, count: 2, stars: 0, ace: 7 }, // Ginga (r=9)
+  { masterId: 225, count: 1, stars: 0, ace: 7 }, // Type 1 Fighter Hayabusa Model II (64th Squadron) (r=7)
+  { masterId: 222, count: 2, stars: 0, ace: 7 }, // Type 1 Fighter Hayabusa Model III A (r=6)
+  { masterId: 176, count: 2, stars: 0, ace: 7 }, // Type 3 Fighter Hien (r=3)
+  { masterId: 312, count: 1, stars: 0, ace: 7 }, // Type 2 Land-based Reconnaissance Aircraft (Skilled) (r=8)
+  { masterId: 138, count: 1, stars: 0, ace: 7 }, // Type 2 Large-sized Flying Boat (r=20)
 ];
 
 /**
