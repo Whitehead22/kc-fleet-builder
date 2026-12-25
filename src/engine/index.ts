@@ -18,3 +18,5 @@ export function isExtraOperation(mapId: MapId): boolean {
   const [, area] = mapId.split('-').map(Number);
   return area >= 5;
 }
+
+export * from './calculators';
