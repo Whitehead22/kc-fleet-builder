@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { createEnemyCompsCatalog } from '../../data/enemyComps';
+import type { EnemyCompEntry } from '../../data/enemyComps';
+import { createMasterCatalog } from '../../data/masterData';
+import type { MasterEquipment, MasterShip } from '../../data/masterData';
+import type { MapId, OwnedEquipment, OwnedShip, PlayerArsenal } from '../../types/domain';
+import { runHeadlessNodeSimulation } from '../simulator/workerBridge';
+import { assertUniqueEquipment } from './equipSolver';
+import { optimizeFleetForMap } from './index';
+
+async function readJsonRelative<T>(relativePath: string): Promise<T> {
+  const fsModuleId = 'node:fs/promises';
+  const fs = (await import(/* @vite-ignore */ fsModuleId)) as {
+    readFile: (path: URL, encoding: 'utf8') => Promise<string>;
+  };
+  const fileUrl = new URL(relativePath, import.meta.url);
+  return JSON.parse(await fs.readFile(fileUrl, 'utf8')) as T;
+}
+
+async function loadRealCatalogs() {
+  const [ships, equipment, enemyRaw] = await Promise.all([
+    readJsonRelative<MasterShip[]>('../../../public/vendor/master-ships.json'),
+    readJsonRelative<MasterEquipment[]>('../../../public/vendor/master-equipment.json'),
+    readJsonRelative<Partial<Record<MapId, Record<string, EnemyCompEntry[]>>>>(
+      '../../../public/vendor/master-enemy-comps.json',
+    ),
+  ]);
+
+  return {
+    masterCatalog: createMasterCatalog(ships, equipment),
+    enemyCatalog: createEnemyCompsCatalog(enemyRaw),
+  };
+}
+
+function buildSampleArsenal(): PlayerArsenal {
+  const ships: OwnedShip[] = [
+    // CLs
+    { instanceId: 1, masterId: 200, level: 95, luck: 20, hpMod: 0, aswMod: 0, hasExSlot: true, slotInstanceIds: [0, 0, 0], morale: 49 }, // Abukuma K2
+    { instanceId: 2, masterId: 141, level: 90, luck: 15, hpMod: 0, aswMod: 0, hasExSlot: false, slotInstanceIds: [0, 0, 0], morale: 49 }, // Isuzu K2
+    // DDs
+    { instanceId: 3, masterId: 144, level: 98, luck: 25, hpMod: 0, aswMod: 0, hasExSlot: true, slotInstanceIds: [0, 0, 0], morale: 49 }, // Yuudachi K2
+    { instanceId: 4, masterId: 145, level: 98, luck: 50, hpMod: 0, aswMod: 0, hasExSlot: true, slotInstanceIds: [0, 0, 0], morale: 49 }, // Shigure K2
+    { instanceId: 5, masterId: 195, level: 95, luck: 40, hpMod: 0, aswMod: 0, hasExSlot: false, slotInstanceIds: [0, 0, 0], morale: 49 }, // Ayanami K2
+    { instanceId: 6, masterId: 426, level: 92, luck: 18, hpMod: 0, aswMod: 0, hasExSlot: false, slotInstanceIds: [0, 0, 0], morale: 49 }, // Fubuki K2
+    { instanceId: 7, masterId: 50, level: 90, luck: 15, hpMod: 0, aswMod: 0, hasExSlot: false, slotInstanceIds: [0, 0, 0], morale: 49 }, // Shimakaze
+    { instanceId: 8, masterId: 1, level: 85, luck: 12, hpMod: 0, aswMod: 0, hasExSlot: false, slotInstanceIds: [0, 0], morale: 49 }, // Mutsuki
+    // FBB + CVs
+    { instanceId: 9, masterId: 149, level: 96, luck: 20, hpMod: 0, aswMod: 0, hasExSlot: true, slotInstanceIds: [0, 0, 0, 0], morale: 49 }, // Kongou K2
+    { instanceId: 10, masterId: 83, level: 94, luck: 15, hpMod: 0, aswMod: 0, hasExSlot: false, slotInstanceIds: [0, 0, 0, 0], morale: 49 }, // Akagi
+    { instanceId: 11, masterId: 84, level: 94, luck: 15, hpMod: 0, aswMod: 0, hasExSlot: false, slotInstanceIds: [0, 0, 0, 0], morale: 49 }, // Kaga
+  ];
+
+  const equipment: OwnedEquipment[] = [];
+  let eqId = 1000;
+  const addEquip = (masterId: number, count: number, stars = 6, ace = 7) => {
+    for (let i = 0; i < count; i++) {
+      equipment.push({ instanceId: eqId++, masterId, stars, ace, locked: true });
+    }
+  };
+  addEquip(2, 12, 6, 0);   // 12.7cm Twin Gun
+  addEquip(50, 4, 6, 0);   // 20.3cm (No.3) Twin Gun
+  addEquip(9, 4, 6, 0);    // 46cm Triple Gun
+  addEquip(15, 6, 6, 0);   // 61cm Quad (Oxygen) Torpedo
+  addEquip(22, 6, 0, 7);   // Reppuu
+  addEquip(18, 6, 0, 7);   // Ryuusei
+  addEquip(25, 4, 0, 7);   // Type 0 Recon Seaplane
+  addEquip(47, 6, 6, 0);   // Type 3 Active SONAR
+  addEquip(45, 4, 4, 0);   // Type 3 Depth Charge Projector
+  addEquip(28, 4, 4, 0);   // Type 22 Surface Radar
+  addEquip(39, 4, 0, 0);   // 25mm Triple Autocannon
+
+  return {
+    hqLevel: 110,
+    ships,
+    equipment,
+    sourceFormat: 'kc3-profile',
+    importedAt: new Date().toISOString(),
+  };
+}
+
+describe('optimizeFleetForMap end-to-end integration', () => {
+  it('optimizes 1-1 end-to-end against real master data, enemy comps, and kancolle-replay simulator', async () => {
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = buildSampleArsenal();
+
+    const result = await optimizeFleetForMap({
+      mapId: '1-1',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: { moraleMode: 'normal' },
+      budget: {
+        stage1Candidates: 2,
+        stage1Runs: 10,
+        stage2TopN: 2,
+        stage2Runs: 15,
+        maxLocalSwaps: 1,
+      },
+    });
+
+    expect(result.mapId).toBe('1-1');
+    expect(result.bestSRank).not.toBeNull();
+    expect(result.bestClear).not.toBeNull();
+    expect(result.mostEfficient).not.toBeNull();
+    expect(result.totalSimRuns).toBeGreaterThanOrEqual(20);
+
+    for (const verified of result.allVerified) {
+      assertUniqueEquipment(verified.candidate);
+      expect(verified.simulation.bossClearRate).toBeGreaterThanOrEqual(0);
+      expect(verified.simulation.bossClearRate).toBeLessThanOrEqual(1);
+    }
+  });
+});
