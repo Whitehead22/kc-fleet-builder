@@ -27,4 +27,4 @@ Run `pnpm sync:data` to fetch and pin the MIT-licensed vendor assets locally int
 - [x] **Phase 2**: Declarative map definitions & routing rules for Worlds 1–7 + Web Worker wrapper around `kancolle-replay`.
 - [x] **Phase 3**: Autonomous ship selection, equipment solver, and simulation-guided local search optimizer.
 - [x] **Phase 4**: Full localhost UI (arsenal upload, progress view, ranked fleet comparison, DeckBuilder & Simulator export).
-- [ ] **Phase 5**: Sortie quest presets, LBAS/Support Expeditions (for 6-4, 6-5, 7-4, 7-5), and accuracy benchmarks.
+- [x] **Phase 5**: Sortie quest presets, LBAS/Support Expeditions (for 6-4, 6-5, 7-4, 7-5), and accuracy benchmarks.

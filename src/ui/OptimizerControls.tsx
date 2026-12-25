@@ -1,12 +1,17 @@
 import type { CSSProperties } from 'react';
 import {
+  LBAS_MAP_CONFIGS,
   NORMAL_MAPS,
+  SORTIE_QUEST_PRESETS,
   getMapRouting,
+  getQuestPreset,
   getWorldNumber,
   isExtraOperation,
+  isLbasMap,
   type MoraleMode,
   type OptimizerBudget,
   type OptimizerProgress,
+  type QuestFrequency,
 } from '../engine';
 import type { MapId } from '../types/domain';
 
@@ -45,6 +50,14 @@ export type OptimizerControlsProps = {
   onMoraleModeChange: (mode: MoraleMode) => void;
   precisionPreset: PrecisionPreset;
   onPrecisionPresetChange: (preset: PrecisionPreset) => void;
+  questPresetId: string;
+  onQuestPresetChange: (questPresetId: string) => void;
+  enableLbas: boolean;
+  onEnableLbasChange: (enabled: boolean) => void;
+  enableNodeSupport: boolean;
+  onEnableNodeSupportChange: (enabled: boolean) => void;
+  enableBossSupport: boolean;
+  onEnableBossSupportChange: (enabled: boolean) => void;
   isRunning: boolean;
   canRun: boolean;
   progress: OptimizerProgress | null;
@@ -58,6 +71,12 @@ const MAPS_BY_WORLD: ReadonlyArray<{ world: number; maps: readonly MapId[] }> = 
   world,
   maps: NORMAL_MAPS.filter((id) => getWorldNumber(id) === world),
 }));
+
+const QUEST_FREQUENCY_GROUPS: ReadonlyArray<{ key: QuestFrequency; label: string }> = [
+  { key: 'monthly', label: 'Monthly' },
+  { key: 'quarterly', label: 'Quarterly' },
+  { key: 'yearly', label: 'Yearly' },
+];
 
 const PRECISION_OPTIONS: ReadonlyArray<{
   value: PrecisionPreset;
@@ -134,6 +153,24 @@ function getSegmentButtonStyle(active: boolean, disabled: boolean): CSSPropertie
   };
 }
 
+function getToggleChipStyle(active: boolean, disabled: boolean): CSSProperties {
+  return {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.45rem',
+    padding: '0.42rem 0.78rem',
+    borderRadius: '8px',
+    border: `1px solid ${active ? '#0284c7' : '#334155'}`,
+    background: active ? 'rgba(2, 132, 199, 0.2)' : '#0f172a',
+    color: disabled ? '#64748b' : active ? '#e0f2fe' : '#cbd5e1',
+    fontSize: '0.82rem',
+    fontWeight: active ? 600 : 500,
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.65 : 1,
+    transition: 'background 0.15s ease, border-color 0.15s ease',
+  };
+}
+
 export function OptimizerControls({
   mapId,
   onMapChange,
@@ -143,6 +180,14 @@ export function OptimizerControls({
   onMoraleModeChange,
   precisionPreset,
   onPrecisionPresetChange,
+  questPresetId,
+  onQuestPresetChange,
+  enableLbas,
+  onEnableLbasChange,
+  enableNodeSupport,
+  onEnableNodeSupportChange,
+  enableBossSupport,
+  onEnableBossSupportChange,
   isRunning,
   canRun,
   progress,
@@ -151,6 +196,9 @@ export function OptimizerControls({
 }: OptimizerControlsProps) {
   const maxPhases = getMaxPhasesForMap(mapId);
   const clampedPhase = Math.min(Math.max(1, phase), maxPhases);
+  const activeQuest = questPresetId ? getQuestPreset(questPresetId) : undefined;
+  const mapHasLbas = isLbasMap(mapId);
+  const lbasConfig = LBAS_MAP_CONFIGS[mapId];
 
   const progressPct =
     progress && progress.totalSteps > 0
@@ -173,15 +221,62 @@ export function OptimizerControls({
                 {maps.map((id) => {
                   const def = getMapRouting(id);
                   const eoSuffix = isExtraOperation(id) && !def.name.includes('(EO)') ? ' (EO)' : '';
+                  const lbasSuffix = isLbasMap(id) ? ' [LBAS]' : '';
                   return (
                     <option key={id} value={id}>
                       {id} — {def.name}
                       {eoSuffix}
+                      {lbasSuffix}
                     </option>
                   );
                 })}
               </optgroup>
             ))}
+          </select>
+        </label>
+
+        <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={labelTextStyle}>Sortie Quest Preset</span>
+            {questPresetId && !isRunning && (
+              <button
+                type="button"
+                onClick={() => onQuestPresetChange('')}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#38bdf8',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                Clear Quest
+              </button>
+            )}
+          </div>
+          <select
+            aria-label="Sortie Quest Preset"
+            value={questPresetId}
+            disabled={isRunning}
+            onChange={(e) => onQuestPresetChange(e.target.value)}
+            style={selectStyle}
+          >
+            <option value="">None (Free Composition)</option>
+            {QUEST_FREQUENCY_GROUPS.map(({ key, label }) => {
+              const presets = SORTIE_QUEST_PRESETS.filter((p) => p.frequency === key);
+              if (presets.length === 0) return null;
+              return (
+                <optgroup key={key} label={label}>
+                  {presets.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      [{preset.id}] {preset.name} ({preset.mapIds.join('/')} · {preset.targetRank}-rank)
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
           </select>
         </label>
 
@@ -247,6 +342,89 @@ export function OptimizerControls({
             ))}
           </div>
         </div>
+      </div>
+
+      {activeQuest && (
+        <div
+          style={{
+            background: 'rgba(16, 185, 129, 0.08)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            borderRadius: '8px',
+            padding: '0.6rem 0.85rem',
+            fontSize: '0.8rem',
+            color: '#d1fae5',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.45rem 0.85rem',
+            alignItems: 'center',
+          }}
+        >
+          <span
+            style={{
+              padding: '0.1rem 0.45rem',
+              borderRadius: '999px',
+              background: 'rgba(16, 185, 129, 0.2)',
+              color: '#6ee7b7',
+              fontWeight: 700,
+              fontSize: '0.74rem',
+            }}
+          >
+            {activeQuest.id} · Target {activeQuest.targetRank}-Rank
+          </span>
+          <strong>{activeQuest.name}</strong>
+          <span style={{ color: '#a7f3d0' }}>
+            Maps: {activeQuest.mapIds.join(', ')}
+            {activeQuest.notes ? ` · ${activeQuest.notes}` : ''}
+          </span>
+        </div>
+      )}
+
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '0.6rem',
+          paddingTop: '0.15rem',
+        }}
+        role="group"
+        aria-label="LBAS and Support Expeditions"
+      >
+        <span style={{ ...labelTextStyle, marginRight: '0.2rem' }}>LBAS &amp; Support:</span>
+        <button
+          type="button"
+          disabled={isRunning || !mapHasLbas}
+          aria-pressed={mapHasLbas && enableLbas}
+          onClick={() => onEnableLbasChange(!enableLbas)}
+          title={mapHasLbas ? lbasConfig?.notes : 'LBAS is only available on 6-4, 6-5, 7-4, and 7-5'}
+          style={getToggleChipStyle(mapHasLbas && enableLbas, isRunning || !mapHasLbas)}
+        >
+          <span>
+            {mapHasLbas
+              ? `LBAS (${lbasConfig?.bases ?? 1} base${(lbasConfig?.bases ?? 1) > 1 ? 's' : ''}): ${enableLbas ? 'ON' : 'OFF'}`
+              : 'LBAS: N/A on this map'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          disabled={isRunning}
+          aria-pressed={enableNodeSupport}
+          onClick={() => onEnableNodeSupportChange(!enableNodeSupport)}
+          style={getToggleChipStyle(enableNodeSupport, isRunning)}
+        >
+          <span>Node Support: {enableNodeSupport ? 'ON' : 'OFF'}</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={isRunning}
+          aria-pressed={enableBossSupport}
+          onClick={() => onEnableBossSupportChange(!enableBossSupport)}
+          style={getToggleChipStyle(enableBossSupport, isRunning)}
+        >
+          <span>Boss Support: {enableBossSupport ? 'ON' : 'OFF'}</span>
+        </button>
       </div>
 
       <div

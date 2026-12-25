@@ -207,7 +207,7 @@ export function FleetCard({
           </div>
         )}
 
-        {paretoTags.length > 0 && (
+        {(paretoTags.length > 0 || candidate.questCompliance) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
             {paretoTags.map((tag) => {
               const meta = PARETO_TAG_META[tag];
@@ -228,6 +228,32 @@ export function FleetCard({
                 </span>
               );
             })}
+            {candidate.questCompliance && (
+              <span
+                title={
+                  candidate.questCompliance.ok
+                    ? `${candidate.questCompliance.presetName} requirements satisfied`
+                    : candidate.questCompliance.violations.join('; ')
+                }
+                style={{
+                  padding: '0.18rem 0.55rem',
+                  borderRadius: '999px',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  background: candidate.questCompliance.ok
+                    ? 'rgba(16, 185, 129, 0.16)'
+                    : 'rgba(239, 68, 68, 0.16)',
+                  border: candidate.questCompliance.ok
+                    ? '1px solid rgba(16, 185, 129, 0.45)'
+                    : '1px solid rgba(239, 68, 68, 0.45)',
+                  color: candidate.questCompliance.ok ? '#6ee7b7' : '#fca5a5',
+                }}
+              >
+                {candidate.questCompliance.ok
+                  ? `✓ ${candidate.questCompliance.presetId} Compliant (Target: ${candidate.questCompliance.targetRank})`
+                  : `⚠ ${candidate.questCompliance.presetId} Violation`}
+              </span>
+            )}
           </div>
         )}
       </header>
@@ -464,6 +490,159 @@ export function FleetCard({
           </li>
         ))}
       </ol>
+
+      {/* LBAS Squadrons */}
+      {candidate.lbasPlan && candidate.lbasPlan.squadrons.length > 0 && (
+        <div
+          className="fleet-lbas-section"
+          style={{
+            background: '#0f172a',
+            border: '1px solid rgba(56, 189, 248, 0.28)',
+            borderRadius: '8px',
+            padding: '0.6rem 0.75rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.45rem',
+            fontSize: '0.78rem',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              color: '#7dd3fc',
+              fontWeight: 700,
+              fontSize: '0.74rem',
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+            }}
+          >
+            <span>LBAS Squadrons</span>
+            <span style={{ color: '#94a3b8', textTransform: 'none', fontWeight: 500 }}>
+              {candidate.lbasPlan.squadrons.length} base
+              {candidate.lbasPlan.squadrons.length > 1 ? 's' : ''}
+            </span>
+          </div>
+          {candidate.lbasPlan.squadrons.map((sq) => (
+            <div
+              key={sq.baseIndex}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.28rem',
+                paddingTop: sq.baseIndex > 1 ? '0.35rem' : 0,
+                borderTop: sq.baseIndex > 1 ? '1px solid #1e293b' : 'none',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.4rem',
+                  color: '#e2e8f0',
+                }}
+              >
+                <strong>
+                  Base {sq.baseIndex} &rarr; {sq.targetNodes.join(', ')} (&times;2)
+                </strong>
+                <span style={{ color: '#94a3b8' }}>
+                  FP <strong style={{ color: '#6ee7b7' }}>{sq.fighterPower}</strong> &middot; Radius{' '}
+                  <strong style={{ color: '#f8fafc' }}>{sq.radius}</strong>
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.28rem', fontSize: '0.74rem' }}>
+                {sq.equipment.map((eq, i) => (
+                  <span
+                    key={`${sq.baseIndex}-${eq.instanceId}-${i}`}
+                    style={{
+                      padding: '0.12rem 0.42rem',
+                      borderRadius: '5px',
+                      background: '#111827',
+                      border: '1px solid #1e293b',
+                      color: '#cbd5e1',
+                    }}
+                  >
+                    {formatEquipmentLabel(eq, catalog)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Support Expeditions */}
+      {candidate.supportPlans &&
+        (candidate.supportPlans.fleetSupportN || candidate.supportPlans.fleetSupportB) && (
+          <div
+            className="fleet-support-section"
+            style={{
+              background: '#0f172a',
+              border: '1px solid rgba(251, 191, 36, 0.28)',
+              borderRadius: '8px',
+              padding: '0.6rem 0.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.45rem',
+              fontSize: '0.78rem',
+            }}
+          >
+            <div
+              style={{
+                color: '#fcd34d',
+                fontWeight: 700,
+                fontSize: '0.74rem',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+              }}
+            >
+              Support Expeditions
+            </div>
+            {[
+              candidate.supportPlans.fleetSupportN,
+              candidate.supportPlans.fleetSupportB,
+            ]
+              .filter((plan): plan is NonNullable<typeof plan> => Boolean(plan))
+              .map((plan, idx) => (
+                <div
+                  key={plan.kind}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.25rem',
+                    paddingTop: idx > 0 ? '0.35rem' : 0,
+                    borderTop: idx > 0 ? '1px solid #1e293b' : 'none',
+                  }}
+                >
+                  <strong style={{ color: '#e2e8f0' }}>
+                    {plan.kind === 'boss' ? 'Boss Support' : 'Node Support'} ({plan.ships.length}{' '}
+                    ships)
+                  </strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.28rem', fontSize: '0.74rem' }}>
+                    {plan.ships.map((sp) => (
+                      <span
+                        key={sp.ownedShip.instanceId}
+                        title={sp.equipment.map((eq) => formatEquipmentLabel(eq, catalog)).join(', ')}
+                        style={{
+                          padding: '0.12rem 0.42rem',
+                          borderRadius: '5px',
+                          background: '#111827',
+                          border: '1px solid #1e293b',
+                          color: '#cbd5e1',
+                        }}
+                      >
+                        {sp.masterShip.name} ({sp.masterShip.type}) &middot; {sp.equipment.length}{' '}
+                        gear
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
 
       {/* Action Footer */}
       <footer

@@ -34,6 +34,7 @@ export interface TournamentParams {
   readonly generateCustomMutations?: (
     candidate: FleetCandidatePlan,
   ) => TournamentMutation[];
+  readonly validateCandidate?: (candidate: FleetCandidatePlan) => boolean;
   readonly budget?: OptimizerBudget;
   readonly onProgress?: (progress: OptimizerProgress) => void;
 }
@@ -404,6 +405,7 @@ export async function runTwoStageTournament(
     buildSortieConfig,
     simRunner,
     generateCustomMutations,
+    validateCandidate,
     budget,
     onProgress,
   } = params;
@@ -502,6 +504,7 @@ export async function runTwoStageTournament(
       const localSeen = new Set<string>();
       for (const mutation of [...customMutations, ...defaultMutations]) {
         if (candidateMutations.length >= maxLocalSwaps) break;
+        if (validateCandidate && !validateCandidate(mutation.candidate)) continue;
         const sig = fleetSignature(mutation.candidate);
         if (evaluatedSignatures.has(sig) || localSeen.has(sig)) continue;
         localSeen.add(sig);
