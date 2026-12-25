@@ -15,6 +15,7 @@ const ROOT = resolve(__dirname, '..');
 
 const SHIP_DATA_PATH = join(ROOT, 'vendor/kancolle-replay/js/kcSHIPDATA.js');
 const EQ_DATA_PATH = join(ROOT, 'vendor/kancolle-replay/js/kcEQDATA.js');
+const ENEMY_COMP_DATA_PATH = join(ROOT, 'vendor/kancolle-replay/js/kcENEMYCOMP.js');
 const SHIP_TRANS_PATH = join(ROOT, 'vendor/kc3-translations/data/en/ships.json');
 const ITEM_TRANS_PATH = join(ROOT, 'vendor/kc3-translations/data/en/items.json');
 const STYPE_TRANS_PATH = join(ROOT, 'vendor/kc3-translations/data/en/stype.json');
@@ -22,6 +23,7 @@ const STYPE_TRANS_PATH = join(ROOT, 'vendor/kc3-translations/data/en/stype.json'
 const OUT_DIR = join(ROOT, 'public/vendor');
 const OUT_SHIPS_PATH = join(OUT_DIR, 'master-ships.json');
 const OUT_EQ_PATH = join(OUT_DIR, 'master-equipment.json');
+const OUT_ENEMY_COMPS_PATH = join(OUT_DIR, 'master-enemy-comps.json');
 
 function toNumber(value, fallback = 0) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -180,9 +182,117 @@ function compileEquipment(rawEqData, rawEqTypeData, itemTranslations) {
   return equipment;
 }
 
+const VALID_FORMATIONS = new Set([1, 2, 3, 4, 5, 6, 11, 12, 13, 14]);
+const WORLD_KEYS = [
+  'World 1',
+  'World 2',
+  'World 3',
+  'World 4',
+  'World 5',
+  'World 6',
+  'World 7',
+];
+
+function sanitizeShipIds(rawIds) {
+  if (!Array.isArray(rawIds)) return [];
+  const ids = [];
+  for (const value of rawIds) {
+    const id = Number(value);
+    if (Number.isInteger(id) && id > 0) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function isSubmarineShip(shipId, rawShipData) {
+  const ship = rawShipData?.[shipId];
+  if (!ship || typeof ship !== 'object') return false;
+  return ship.type === 'SS' || ship.type === 'SSV';
+}
+
+function compileEnemyComps(rawEnemyComps, rawShipData) {
+  const catalog = {};
+
+  for (const worldKey of WORLD_KEYS) {
+    const worldMaps = rawEnemyComps?.[worldKey];
+    if (!worldMaps || typeof worldMaps !== 'object') continue;
+
+    const mapIds = Object.keys(worldMaps).sort();
+    for (const mapId of mapIds) {
+      const rawNodes = worldMaps[mapId];
+      if (!rawNodes || typeof rawNodes !== 'object') continue;
+
+      const compiledNodes = {};
+      const nodeIds = Object.keys(rawNodes).sort();
+
+      for (const nodeId of nodeIds) {
+        const rawVariants = rawNodes[nodeId];
+        if (!rawVariants || typeof rawVariants !== 'object') continue;
+
+        const entries = [];
+        for (const variant of Object.values(rawVariants)) {
+          if (!variant || typeof variant !== 'object' || !Array.isArray(variant.c)) {
+            continue;
+          }
+
+          const shipIds = sanitizeShipIds(variant.c);
+          if (shipIds.length === 0) continue;
+
+          const escortShipIds = sanitizeShipIds(variant.ce);
+          const rawFormation = Number(variant.f);
+          const formation = VALID_FORMATIONS.has(rawFormation)
+            ? rawFormation
+            : escortShipIds.length > 0
+              ? 14
+              : 1;
+          const weight =
+            typeof variant.weight === 'number' && Number.isFinite(variant.weight) && variant.weight > 0
+              ? variant.weight
+              : 1;
+
+          const entry = {
+            shipIds,
+            formation,
+            weight,
+          };
+
+          if (escortShipIds.length > 0) {
+            entry.escortShipIds = escortShipIds;
+          }
+          if (variant.nb === true) {
+            entry.isNightBattle = true;
+          }
+          if (variant.air === true) {
+            entry.isAirRaid = true;
+          }
+
+          const allIds = escortShipIds.length > 0 ? [...shipIds, ...escortShipIds] : shipIds;
+          if (allIds.length > 0 && allIds.every((id) => isSubmarineShip(id, rawShipData))) {
+            entry.isSubNode = true;
+          }
+
+          entries.push(entry);
+        }
+
+        if (entries.length > 0) {
+          compiledNodes[nodeId] = entries;
+        }
+      }
+
+      if (Object.keys(compiledNodes).length > 0) {
+        catalog[mapId] = compiledNodes;
+      }
+    }
+  }
+
+  return catalog;
+}
+
 function main() {
   const { SHIPDATA } = evalInSandbox(SHIP_DATA_PATH, ['SHIPDATA']);
   const { EQDATA, EQTDATA } = evalInSandbox(EQ_DATA_PATH, ['EQDATA', 'EQTDATA']);
+  const { ENEMYCOMPS } = evalInSandbox(ENEMY_COMP_DATA_PATH, ['ENEMYCOMPS']);
 
   const shipTranslations = loadJsonIfExists(SHIP_TRANS_PATH, {});
   const itemTranslations = loadJsonIfExists(ITEM_TRANS_PATH, {});
@@ -191,13 +301,21 @@ function main() {
 
   const ships = compileShips(SHIPDATA, shipTranslations, stypeLookup);
   const equipment = compileEquipment(EQDATA, EQTDATA, itemTranslations);
+  const enemyComps = compileEnemyComps(ENEMYCOMPS, SHIPDATA);
 
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(OUT_SHIPS_PATH, JSON.stringify(ships, null, 2) + '\n', 'utf8');
   writeFileSync(OUT_EQ_PATH, JSON.stringify(equipment, null, 2) + '\n', 'utf8');
+  writeFileSync(OUT_ENEMY_COMPS_PATH, JSON.stringify(enemyComps, null, 2) + '\n', 'utf8');
+
+  const mapCount = Object.keys(enemyComps).length;
+  const nodeCount = Object.values(enemyComps).reduce(
+    (sum, nodes) => sum + Object.keys(nodes).length,
+    0,
+  );
 
   console.log(
-    `Built master data: ${ships.length} ships -> ${OUT_SHIPS_PATH}, ${equipment.length} equipment -> ${OUT_EQ_PATH}`,
+    `Built master data: ${ships.length} ships -> ${OUT_SHIPS_PATH}, ${equipment.length} equipment -> ${OUT_EQ_PATH}, ${mapCount} maps (${nodeCount} nodes) -> ${OUT_ENEMY_COMPS_PATH}`,
   );
 }
 
