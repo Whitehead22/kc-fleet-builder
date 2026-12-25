@@ -120,6 +120,15 @@ export class SimulatorPool {
 
         worker.onmessage = (event: SimWorkerMessageEvent): void => {
           if (settled) return;
+          if (
+            typeof event.data === 'object' &&
+            event.data !== null &&
+            (event.data as { type?: unknown }).type === 'error'
+          ) {
+            const msg = (event.data as { message?: unknown }).message;
+            failRun(new Error(typeof msg === 'string' && msg ? msg : 'Simulator worker error.'));
+            return;
+          }
           if (!isWorkerProgressMessage(event.data)) return;
 
           const numDone =
@@ -157,8 +166,19 @@ export class SimulatorPool {
         };
 
         worker.onerror = (event: SimWorkerErrorEvent): void => {
-          const message = event?.message || 'Simulator worker encountered an unexpected error.';
-          failRun(new Error(message));
+          const rawEvent = event as unknown as {
+            type?: string;
+            constructor?: { name?: string };
+            colno?: number;
+          };
+          const detail = [
+            event?.message,
+            event?.filename ? `at ${event.filename}:${event.lineno ?? '?'}:${rawEvent?.colno ?? '?'}` : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          const fallback = `Simulator worker error (${rawEvent?.constructor?.name ?? 'Event'}:${rawEvent?.type ?? 'error'}, finished=${finishedShards}/${shards.length}, completed=${completedRuns}/${totalRuns}).`;
+          failRun(new Error(detail || fallback));
         };
 
         const shardDataInput = {
@@ -200,7 +220,7 @@ export function createBrowserSimulatorWorker(
   vendorBaseUrl = '/vendor/kancolle-replay',
 ): SimWorkerLike {
   const normalizedBase = vendorBaseUrl.replace(/\/+$/, '');
-  const workerUrl = `${normalizedBase}/worker-sim-runStats.js`;
+  const workerUrl = `${normalizedBase}/worker-bridge.js`;
   return new Worker(workerUrl, { type: 'classic' }) as unknown as SimWorkerLike;
 }
 

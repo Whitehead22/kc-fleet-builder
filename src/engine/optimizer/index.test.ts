@@ -111,4 +111,31 @@ describe('optimizeFleetForMap end-to-end integration', () => {
       expect(verified.simulation.bossClearRate).toBeLessThanOrEqual(1);
     }
   });
+
+  it('optimizes 2-5 with createDemoArsenal end-to-end against kancolle-replay', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = createDemoArsenal();
+
+    const result = await optimizeFleetForMap({
+      mapId: '2-5',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: { moraleMode: 'normal' },
+      budget: {
+        stage1Candidates: 3,
+        stage1Runs: 10,
+        stage2TopN: 2,
+        stage2Runs: 15,
+        maxLocalSwaps: 1,
+      },
+    });
+
+    expect(result.mapId).toBe('2-5');
+    expect(result.bestSRank).not.toBeNull();
+    expect(result.bestClear).not.toBeNull();
+    expect(result.mostEfficient).not.toBeNull();
+  });
 });
