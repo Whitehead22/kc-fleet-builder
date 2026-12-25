@@ -2,10 +2,12 @@
 /**
  * Compiles vendor KanColle master data (`kcSHIPDATA.js`, `kcEQDATA.js`) and
  * English translations (`kc3-translations`) into clean, typed JSON catalogs in
- * `public/vendor/master-ships.json` and `public/vendor/master-equipment.json`.
+ * `public/vendor/master-ships.json`, `public/vendor/master-equipment.json`,
+ * `public/vendor/master-enemy-comps.json`, and copies `kancolle-replay` worker
+ * assets into `public/vendor/kancolle-replay/`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -24,6 +26,9 @@ const OUT_DIR = join(ROOT, 'public/vendor');
 const OUT_SHIPS_PATH = join(OUT_DIR, 'master-ships.json');
 const OUT_EQ_PATH = join(OUT_DIR, 'master-equipment.json');
 const OUT_ENEMY_COMPS_PATH = join(OUT_DIR, 'master-enemy-comps.json');
+
+const SIM_VENDOR_SRC_DIR = join(ROOT, 'vendor/kancolle-replay');
+const SIM_VENDOR_OUT_DIR = join(OUT_DIR, 'kancolle-replay');
 
 function toNumber(value, fallback = 0) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -308,6 +313,62 @@ function main() {
   writeFileSync(OUT_EQ_PATH, JSON.stringify(equipment, null, 2) + '\n', 'utf8');
   writeFileSync(OUT_ENEMY_COMPS_PATH, JSON.stringify(enemyComps, null, 2) + '\n', 'utf8');
 
+  rmSync(SIM_VENDOR_OUT_DIR, { recursive: true, force: true });
+  mkdirSync(SIM_VENDOR_OUT_DIR, { recursive: true });
+  cpSync(
+    join(SIM_VENDOR_SRC_DIR, 'worker-sim-runStats.js'),
+    join(SIM_VENDOR_OUT_DIR, 'worker-sim-runStats.js'),
+    { recursive: true },
+  );
+  cpSync(join(SIM_VENDOR_SRC_DIR, 'js'), join(SIM_VENDOR_OUT_DIR, 'js'), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(SIM_VENDOR_OUT_DIR, 'worker-bridge.js'),
+    [
+      'self.onerror = function(msg, url, line, col, err) {',
+      '  self.postMessage({ type: "error", message: (err && err.stack) || (msg + " (" + url + ":" + line + ":" + col + ")") });',
+      '};',
+      'try {',
+      '  importScripts(',
+      '    "js/kcSHIPDATA.js",',
+      '    "js/kcEQDATA.js",',
+      '    "js/shared.js",',
+      '    "js/kcships.js",',
+      '    "js/kcsim.js",',
+      '    "js/kcsimcombined.js",',
+      '    "js/simulator-ui/common.js",',
+      '    "js/simulator-ui/time-battle.js",',
+      '    "js/simulator-ui/sim-interface.js"',
+      '  );',
+      '} catch (err) {',
+      '  self.postMessage({ type: "error", message: "importScripts failed: " + String(err && err.stack || err) });',
+      '}',
+      'onmessage = function(e) {',
+      '  try {',
+      '    switch (e.data.type) {',
+      '      case "init":',
+      '        initEQDATA(function() {',
+      '          try {',
+      '            SIM.runStatsWorker(self, e.data.dataInput, e.data.dataReplay, e.data.numSim);',
+      '          } catch (err) {',
+      '            self.postMessage({ type: "error", message: "runStatsWorker failed: " + String(err && err.stack || err) });',
+      '          }',
+      '        });',
+      '        break;',
+      '      case "cancel":',
+      '        if (typeof SIM !== "undefined") SIM.cancelRun = true;',
+      '        break;',
+      '    }',
+      '  } catch (err) {',
+      '    self.postMessage({ type: "error", message: "worker onmessage failed: " + String(err && err.stack || err) });',
+      '  }',
+      '};',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
   const mapCount = Object.keys(enemyComps).length;
   const nodeCount = Object.values(enemyComps).reduce(
     (sum, nodes) => sum + Object.keys(nodes).length,
@@ -315,7 +376,7 @@ function main() {
   );
 
   console.log(
-    `Built master data: ${ships.length} ships -> ${OUT_SHIPS_PATH}, ${equipment.length} equipment -> ${OUT_EQ_PATH}, ${mapCount} maps (${nodeCount} nodes) -> ${OUT_ENEMY_COMPS_PATH}`,
+    `Built master data: ${ships.length} ships -> ${OUT_SHIPS_PATH}, ${equipment.length} equipment -> ${OUT_EQ_PATH}, ${mapCount} maps (${nodeCount} nodes) -> ${OUT_ENEMY_COMPS_PATH}, simulator worker -> ${SIM_VENDOR_OUT_DIR}`,
   );
 }
 

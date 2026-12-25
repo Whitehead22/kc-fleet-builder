@@ -198,6 +198,8 @@ export interface SimWorkerMessageEvent {
 
 export interface SimWorkerErrorEvent {
   readonly message?: string;
+  readonly filename?: string;
+  readonly lineno?: number;
   readonly error?: unknown;
 }
 
