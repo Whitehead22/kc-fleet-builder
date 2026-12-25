@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+*.log
+*.tsbuildinfo
+.DS_Store
+# Synced third-party community data (fetched via `pnpm sync:data`)
+vendor/
+public/vendor/
