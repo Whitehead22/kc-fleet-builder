@@ -8,8 +8,10 @@ import type { OwnedEquipment, OwnedShip } from '../../types/domain';
 import {
   assertUniqueEquipment,
   canShipEquipItem,
+  evaluateEquippedFleet,
   hasDuplicateEquipment,
   solveFleetEquipment,
+  validateEquipmentSetupRules,
   type SolveFleetShipInput,
 } from './equipSolver';
 import type { FleetArchetype, FleetCandidatePlan } from './types';
@@ -207,6 +209,104 @@ const MASTER_SS = makeShip({
   speed: 5,
 });
 
+const MASTER_BBV = makeShip({
+  id: 411,
+  name: 'Fusou Kai Ni',
+  type: 'BBV',
+  slots: [4, 4, 9, 23],
+  asw: 0,
+  aswBase: 0,
+  los: 75,
+  losBase: 25,
+  speed: 5,
+});
+
+const MASTER_CAV = makeShip({
+  id: 417,
+  name: 'Tone Kai Ni',
+  type: 'CAV',
+  slots: [2, 2, 9, 5],
+  asw: 0,
+  aswBase: 0,
+  los: 80,
+  losBase: 25,
+  speed: 10,
+});
+
+const MASTER_NAGATO_K2 = makeShip({
+  id: 541,
+  name: 'Nagato Kai Ni',
+  type: 'BB',
+  slots: [3, 3, 6, 3],
+  asw: 0,
+  aswBase: 0,
+  los: 85,
+  losBase: 28,
+  speed: 5,
+});
+
+const MASTER_SENDAI_K2 = makeShip({
+  id: 158,
+  name: 'Sendai Kai Ni',
+  type: 'CL',
+  slots: [2, 2, 2],
+  asw: 80,
+  aswBase: 32,
+  los: 60,
+  losBase: 20,
+  speed: 10,
+});
+
+const MASTER_ABUKUMA_K2 = makeShip({
+  id: 200,
+  name: 'Abukuma Kai Ni',
+  type: 'CL',
+  slots: [1, 1, 2],
+  asw: 82,
+  aswBase: 35,
+  los: 65,
+  losBase: 20,
+  speed: 10,
+});
+
+const MASTER_SHIGURE_K2 = makeShip({
+  id: 145,
+  name: 'Shigure Kai Ni',
+  type: 'DD',
+  slots: [0, 0, 0],
+  asw: 76,
+  aswBase: 30,
+  los: 52,
+  losBase: 14,
+  luck: 50,
+  speed: 10,
+});
+
+const MASTER_KITAKAMI_K2 = makeShip({
+  id: 119,
+  name: 'Kitakami Kai Ni',
+  type: 'CLT',
+  slots: [0, 0, 0],
+  asw: 68,
+  aswBase: 25,
+  los: 45,
+  losBase: 12,
+  luck: 30,
+  speed: 10,
+});
+
+const MASTER_ZUIKAKU_K2 = makeShip({
+  id: 467,
+  name: 'Zuikaku Kai Ni',
+  type: 'CV',
+  slots: [34, 24, 18, 12],
+  asw: 0,
+  aswBase: 0,
+  los: 92,
+  losBase: 35,
+  speed: 10,
+});
+
 const EQ_SMALL_GUN = makeEquip({ id: 2, name: '12.7cm Twin Gun Mount', type: 1, fp: 3, aa: 2 });
 const EQ_HA_GUN_FD = makeEquip({
   id: 122,
@@ -217,63 +317,96 @@ const EQ_HA_GUN_FD = makeEquip({
   aa: 10,
 });
 const EQ_MED_GUN = makeEquip({ id: 50, name: '20.3cm (No.3) Twin Gun Mount', type: 2, fp: 10, aa: 4 });
+const EQ_LIGHT_MED_GUN = makeEquip({ id: 139, name: '15.2cm Twin Gun Mount Kai', type: 2, fp: 5, aa: 3, acc: 4 });
+const EQ_OTO_SEC_GUN = makeEquip({ id: 135, name: 'OTO 152mm Triple Rapid Fire Gun Mount', type: 4, fp: 8, aa: 2, acc: 1 });
 const EQ_LARGE_GUN = makeEquip({ id: 9, name: '46cm Triple Gun Mount', type: 3, fp: 26, aa: 5 });
 const EQ_TORPEDO = makeEquip({ id: 58, name: '61cm Quintuple (Oxygen) Torpedo Mount', type: 5, tp: 12 });
 const EQ_FIGHTER = makeEquip({ id: 21, name: 'Reppuu', type: 6, aa: 10 });
 const EQ_DIVE_BOMBER = makeEquip({ id: 57, name: 'Suisei Model 12A', type: 7, diveBomb: 10, los: 3 });
 const EQ_TORP_BOMBER = makeEquip({ id: 52, name: 'Ryuusei Kai', type: 8, tp: 13, asw: 3, los: 2 });
 const EQ_CARRIER_RECON = makeEquip({ id: 54, name: 'Saiun', type: 9, los: 9, acc: 2 });
+const EQ_CARRIER_RECON_II = makeEquip({ id: 61, name: 'Type 2 Reconnaissance Aircraft', type: 9, los: 7, acc: 3 });
 const EQ_RECON_SEAPLANE = makeEquip({ id: 25, name: 'Type 0 Reconnaissance Seaplane', type: 10, los: 5, acc: 1 });
 const EQ_RECON_SEAPLANE_HI = makeEquip({ id: 102, name: 'Type 98 Reconnaissance Seaplane (Night Recon)', type: 10, los: 8, acc: 2 });
+const EQ_SEAPLANE_BOMBER = makeEquip({ id: 26, name: 'Zuiun', type: 11, diveBomb: 4, asw: 4, los: 6, aa: 2 });
 const EQ_SMALL_SURF_RADAR = makeEquip({ id: 28, name: 'Type 22 Surface Radar', type: 12, los: 5, acc: 3 });
 const EQ_SMALL_AIR_RADAR = makeEquip({ id: 106, name: 'Type 13 Air Radar Kai', type: 12, atype: 6, aa: 4, los: 4, acc: 2 });
 const EQ_LARGE_RADAR = makeEquip({ id: 31, name: 'Type 32 Surface Radar', type: 13, los: 10, acc: 8 });
 const EQ_SONAR = makeEquip({ id: 47, name: 'Type 3 Active SONAR', type: 14, asw: 10, acc: 2 });
 const EQ_SONAR_HFDF = makeEquip({ id: 149, name: 'Type 4 Passive SONAR', type: 14, asw: 12, acc: 1 });
 const EQ_DEPTH_CHARGE = makeEquip({ id: 45, name: 'Type 3 Depth Charge Projector', type: 15, asw: 8 });
+const EQ_PURE_DC = makeEquip({ id: 226, name: 'Type 95 Depth Charge', type: 15, btype: 13, asw: 4 });
 const EQ_TURBINE = makeEquip({ id: 33, name: 'Improved Kanhon Type Turbine', type: 17, ev: 6 });
 const EQ_BOILER = makeEquip({ id: 34, name: 'Enhanced Kanhon Type Boiler', type: 17, ev: 7 });
 const EQ_NEW_BOILER = makeEquip({ id: 87, name: 'New Model High Temperature High Pressure Boiler', type: 17, ev: 13 });
+const EQ_TYPE3_SHELL = makeEquip({ id: 35, name: 'Type 3 Shell', type: 18, aa: 5 });
 const EQ_AP_SHELL = makeEquip({ id: 116, name: 'Type 1 Armor Piercing Shell', type: 19, fp: 9, acc: 1 });
 const EQ_AA_GUN = makeEquip({ id: 131, name: '25mm Triple Autocannon Mount (Concentrated Deployment)', type: 21, aa: 9 });
+const EQ_MIDGET_SUB = makeEquip({ id: 41, name: 'Type A Ko-hyoteki', type: 22, tp: 12 });
 const EQ_REPAIR = makeEquip({ id: 42, name: 'Emergency Repair Personnel', type: 23 });
 const EQ_DAIHATSU = makeEquip({ id: 68, name: 'Daihatsu Landing Craft', type: 24 });
 const EQ_BULGE_L = makeEquip({ id: 73, name: 'Anti-torpedo Bulge (Large)', type: 28, ar: 9 });
 const EQ_DRUM = makeEquip({ id: 75, name: 'Drum Canister (Transport Use)', type: 30 });
+const EQ_STAR_SHELL = makeEquip({ id: 101, name: 'Star Shell', type: 33 });
 const EQ_AAFD = makeEquip({ id: 121, name: 'Type 94 Anti-Aircraft Fire Director', type: 36, aa: 3 });
 const EQ_LOOKOUT = makeEquip({ id: 129, name: 'Skilled Lookouts', type: 39, fp: 1, aa: 1, acc: 2, los: 2 });
 const EQ_SPF = makeEquip({ id: 165, name: 'Type 2 Seaplane Fighter Kai', type: 45, aa: 5 });
 const EQ_ABYSSAL = makeEquip({ id: 1501, name: 'Abyssal Gun', type: 1, isAbyssal: true, fp: 20 });
 
 const TEST_CATALOG = createMasterCatalog(
-  [MASTER_DD, MASTER_DE, MASTER_CL, MASTER_CA, MASTER_BB, MASTER_CV, MASTER_AKIZUKI, MASTER_SS],
+  [
+    MASTER_DD,
+    MASTER_DE,
+    MASTER_CL,
+    MASTER_CA,
+    MASTER_BB,
+    MASTER_CV,
+    MASTER_AKIZUKI,
+    MASTER_SS,
+    MASTER_BBV,
+    MASTER_CAV,
+    MASTER_NAGATO_K2,
+    MASTER_SENDAI_K2,
+    MASTER_ABUKUMA_K2,
+    MASTER_SHIGURE_K2,
+    MASTER_KITAKAMI_K2,
+    MASTER_ZUIKAKU_K2,
+  ],
   [
     EQ_SMALL_GUN,
     EQ_HA_GUN_FD,
     EQ_MED_GUN,
+    EQ_LIGHT_MED_GUN,
+    EQ_OTO_SEC_GUN,
     EQ_LARGE_GUN,
     EQ_TORPEDO,
     EQ_FIGHTER,
     EQ_DIVE_BOMBER,
     EQ_TORP_BOMBER,
     EQ_CARRIER_RECON,
+    EQ_CARRIER_RECON_II,
     EQ_RECON_SEAPLANE,
     EQ_RECON_SEAPLANE_HI,
+    EQ_SEAPLANE_BOMBER,
     EQ_SMALL_SURF_RADAR,
     EQ_SMALL_AIR_RADAR,
     EQ_LARGE_RADAR,
     EQ_SONAR,
     EQ_SONAR_HFDF,
     EQ_DEPTH_CHARGE,
+    EQ_PURE_DC,
     EQ_TURBINE,
     EQ_BOILER,
     EQ_NEW_BOILER,
+    EQ_TYPE3_SHELL,
     EQ_AP_SHELL,
     EQ_AA_GUN,
+    EQ_MIDGET_SUB,
     EQ_REPAIR,
     EQ_DAIHATSU,
     EQ_BULGE_L,
     EQ_DRUM,
+    EQ_STAR_SHELL,
     EQ_AAFD,
     EQ_LOOKOUT,
     EQ_SPF,
@@ -301,8 +434,26 @@ describe('canShipEquipItem', () => {
     expect(canShipEquipItem(MASTER_BB, EQ_LARGE_GUN)).toBe(true);
     expect(canShipEquipItem(MASTER_BB, EQ_AP_SHELL)).toBe(true);
     expect(canShipEquipItem(MASTER_BB, EQ_RECON_SEAPLANE)).toBe(true);
-    expect(canShipEquipItem(MASTER_BB, EQ_SPF)).toBe(true);
+    expect(canShipEquipItem(MASTER_BB, EQ_SPF)).toBe(false);
     expect(canShipEquipItem(MASTER_BB, EQ_TORPEDO)).toBe(false);
+
+    // Authentic Seaplane Fighter / Seaplane Bomber capability checks
+    expect(canShipEquipItem(MASTER_BBV, EQ_SPF)).toBe(true);
+    expect(canShipEquipItem(MASTER_CAV, EQ_SPF)).toBe(true);
+    expect(canShipEquipItem(MASTER_NAGATO_K2, EQ_SPF)).toBe(true);
+    expect(canShipEquipItem(MASTER_SENDAI_K2, EQ_SPF)).toBe(false);
+    expect(canShipEquipItem(MASTER_CA, EQ_SPF)).toBe(false);
+    expect(canShipEquipItem(MASTER_BBV, EQ_SEAPLANE_BOMBER)).toBe(true);
+    expect(canShipEquipItem(MASTER_CAV, EQ_SEAPLANE_BOMBER)).toBe(true);
+    expect(canShipEquipItem(MASTER_SENDAI_K2, EQ_SEAPLANE_BOMBER)).toBe(false);
+
+    // Authentic Midget Sub & CLT Medium Gun checks
+    expect(canShipEquipItem(MASTER_KITAKAMI_K2, EQ_MIDGET_SUB)).toBe(true);
+    expect(canShipEquipItem(MASTER_ABUKUMA_K2, EQ_MIDGET_SUB)).toBe(true);
+    expect(canShipEquipItem(MASTER_SENDAI_K2, EQ_MIDGET_SUB)).toBe(false);
+    expect(canShipEquipItem(MASTER_KITAKAMI_K2, EQ_MED_GUN)).toBe(false);
+    expect(canShipEquipItem(MASTER_KITAKAMI_K2, EQ_LIGHT_MED_GUN)).toBe(true);
+    expect(canShipEquipItem(MASTER_KITAKAMI_K2, EQ_OTO_SEC_GUN)).toBe(true);
 
     expect(canShipEquipItem(MASTER_DD, EQ_ABYSSAL)).toBe(false);
   });
@@ -313,7 +464,12 @@ describe('canShipEquipItem', () => {
     expect(canShipEquipItem(MASTER_DD, EQ_BOILER, true)).toBe(true);
     expect(canShipEquipItem(MASTER_DD, EQ_REPAIR, true)).toBe(true);
     expect(canShipEquipItem(MASTER_DD, EQ_LOOKOUT, true)).toBe(true);
-    expect(canShipEquipItem(MASTER_DD, EQ_SMALL_SURF_RADAR, true)).toBe(true);
+
+    // ExSlot Small Radar restricted to eligible ship classes / IDs
+    expect(canShipEquipItem(MASTER_SHIGURE_K2, EQ_SMALL_SURF_RADAR, true)).toBe(true);
+    expect(canShipEquipItem(MASTER_AKIZUKI, EQ_SMALL_SURF_RADAR, true)).toBe(true);
+    expect(canShipEquipItem(MASTER_DD, EQ_SMALL_SURF_RADAR, true)).toBe(false);
+    expect(canShipEquipItem(MASTER_KITAKAMI_K2, EQ_SMALL_SURF_RADAR, true)).toBe(false);
 
     expect(canShipEquipItem(MASTER_DD, EQ_SMALL_GUN, true)).toBe(false);
     expect(canShipEquipItem(MASTER_DD, EQ_TORPEDO, true)).toBe(false);
@@ -790,3 +946,394 @@ describe('solveFleetEquipment — Pass 1 Speed Boost & ExSlot Handling', () => {
     expect(hasDuplicateEquipment(plan)).toBe(false);
   });
 });
+
+describe('solveFleetEquipment — Help:Equipment_Setup Authentic Rules', () => {
+  it('eliminates 3-Saiun bug: enforces <= 1 Saiun per fleet, <= 1 Carrier Recon per carrier, and Saiun in smallest slot', () => {
+    const ships: SolveFleetShipInput[] = [
+      { ownedShip: makeOwnedShip(1, MASTER_CV.id), masterShip: MASTER_CV, role: 'carrier' },
+      { ownedShip: makeOwnedShip(2, MASTER_ZUIKAKU_K2.id), masterShip: MASTER_ZUIKAKU_K2, role: 'carrier' },
+      { ownedShip: makeOwnedShip(3, MASTER_SENDAI_K2.id), masterShip: MASTER_SENDAI_K2, role: 'shelling' },
+      { ownedShip: makeOwnedShip(4, MASTER_DD.id), masterShip: MASTER_DD, role: 'shelling' },
+      { ownedShip: makeOwnedShip(5, MASTER_DD.id), masterShip: MASTER_DD, role: 'shelling' },
+      { ownedShip: makeOwnedShip(6, MASTER_DD.id), masterShip: MASTER_DD, role: 'shelling' },
+    ];
+
+    const pool: OwnedEquipment[] = [
+      makeOwnedEquip(1001, EQ_CARRIER_RECON.id),
+      makeOwnedEquip(1002, EQ_CARRIER_RECON.id),
+      makeOwnedEquip(1003, EQ_CARRIER_RECON.id),
+      makeOwnedEquip(1004, EQ_CARRIER_RECON_II.id),
+      makeOwnedEquip(1005, EQ_RECON_SEAPLANE_HI.id, 4),
+      makeOwnedEquip(1006, EQ_SMALL_SURF_RADAR.id),
+      makeOwnedEquip(1007, EQ_SMALL_SURF_RADAR.id),
+      makeOwnedEquip(1008, EQ_SMALL_SURF_RADAR.id),
+      makeOwnedEquip(1009, EQ_FIGHTER.id, 0, 7),
+      makeOwnedEquip(1010, EQ_FIGHTER.id, 0, 7),
+      makeOwnedEquip(1011, EQ_TORP_BOMBER.id, 0, 7),
+      makeOwnedEquip(1012, EQ_TORP_BOMBER.id, 0, 7),
+      makeOwnedEquip(1013, EQ_DIVE_BOMBER.id, 0, 7),
+      makeOwnedEquip(1014, EQ_DIVE_BOMBER.id, 0, 7),
+      makeOwnedEquip(1015, EQ_LIGHT_MED_GUN.id),
+      makeOwnedEquip(1016, EQ_LIGHT_MED_GUN.id),
+      makeOwnedEquip(1017, EQ_SMALL_GUN.id),
+      makeOwnedEquip(1018, EQ_SMALL_GUN.id),
+      makeOwnedEquip(1019, EQ_SMALL_GUN.id),
+      makeOwnedEquip(1020, EQ_SMALL_GUN.id),
+    ];
+
+    const archetype: FleetArchetype = {
+      id: '2-5-2cv-high-los',
+      mapId: '2-5',
+      label: '2CV 1CL 3DD',
+      shipTypes: ['CV', 'CV', 'CL', 'DD', 'DD', 'DD'],
+      losRequirement: { cn: 1, minLos: 34 },
+      source: 'curated',
+    };
+
+    const plan = solveFleetEquipment({
+      mapId: '2-5',
+      archetype,
+      ships,
+      ownedEquipment: pool,
+      catalog: TEST_CATALOG,
+      hqLevel: 100,
+      targetAirPower: 100,
+    });
+
+    let totalSaiuns = 0;
+    for (const s of plan.ships) {
+      let carrierRecons = 0;
+      s.slots.forEach((eq, idx) => {
+        if (!eq) return;
+        if (eq.masterId === EQ_CARRIER_RECON.id) {
+          totalSaiuns += 1;
+          carrierRecons += 1;
+          // Shoukaku / Zuikaku K2 smallest slot is index 3 (size 12)
+          expect(idx).toBe(3);
+        } else if (eq.masterId === EQ_CARRIER_RECON_II.id) {
+          carrierRecons += 1;
+        }
+      });
+      expect(carrierRecons).toBeLessThanOrEqual(1);
+    }
+    expect(totalSaiuns).toBeLessThanOrEqual(1);
+    expect(plan.equipmentMode).toBe('optimize');
+    expect(validateEquipmentSetupRules(plan, TEST_CATALOG)).toEqual([]);
+  });
+
+  it('never equips 2 Main Guns + 1 Torpedo on shelling/AACI ships while giving night-ci ships 0 Guns + 2-3 Torpedoes', () => {
+    const ships: SolveFleetShipInput[] = [
+      { ownedShip: makeOwnedShip(1, MASTER_CA.id), masterShip: MASTER_CA, role: 'shelling' },
+      { ownedShip: makeOwnedShip(2, MASTER_SENDAI_K2.id), masterShip: MASTER_SENDAI_K2, role: 'shelling' },
+      { ownedShip: makeOwnedShip(3, MASTER_DD.id), masterShip: MASTER_DD, role: 'shelling' },
+      { ownedShip: makeOwnedShip(4, MASTER_AKIZUKI.id), masterShip: MASTER_AKIZUKI, role: 'aaci' },
+      { ownedShip: makeOwnedShip(5, MASTER_SHIGURE_K2.id), masterShip: MASTER_SHIGURE_K2, role: 'night-ci' },
+    ];
+
+    const pool: OwnedEquipment[] = [
+      makeOwnedEquip(1101, EQ_MED_GUN.id, 4),
+      makeOwnedEquip(1102, EQ_MED_GUN.id, 4),
+      makeOwnedEquip(1103, EQ_LIGHT_MED_GUN.id, 4),
+      makeOwnedEquip(1104, EQ_LIGHT_MED_GUN.id, 4),
+      makeOwnedEquip(1105, EQ_SMALL_GUN.id, 4),
+      makeOwnedEquip(1106, EQ_SMALL_GUN.id, 4),
+      makeOwnedEquip(1107, EQ_HA_GUN_FD.id, 6),
+      makeOwnedEquip(1108, EQ_HA_GUN_FD.id, 6),
+      makeOwnedEquip(1109, EQ_SMALL_AIR_RADAR.id),
+      // Abundant torpedoes that previously tempted the filler loop
+      makeOwnedEquip(1110, EQ_TORPEDO.id, 6),
+      makeOwnedEquip(1111, EQ_TORPEDO.id, 6),
+      makeOwnedEquip(1112, EQ_TORPEDO.id, 6),
+      makeOwnedEquip(1113, EQ_TORPEDO.id, 6),
+      makeOwnedEquip(1114, EQ_TORPEDO.id, 6),
+      makeOwnedEquip(1115, EQ_TORPEDO.id, 6),
+      makeOwnedEquip(1116, EQ_RECON_SEAPLANE.id),
+      makeOwnedEquip(1117, EQ_RECON_SEAPLANE.id),
+      makeOwnedEquip(1118, EQ_STAR_SHELL.id),
+    ];
+
+    const archetype: FleetArchetype = {
+      id: 'night-integrity',
+      mapId: '2-3',
+      label: '1CA 1CL 3DD',
+      shipTypes: ['CA', 'CL', 'DD', 'DD', 'DD'],
+      source: 'curated',
+    };
+
+    const plan = solveFleetEquipment({
+      mapId: '2-3',
+      archetype,
+      ships,
+      ownedEquipment: pool,
+      catalog: TEST_CATALOG,
+      hqLevel: 100,
+      targetAirPower: 0,
+    });
+
+    // Ships 0..3 (DA / AACI) MUST have 0 torpedoes
+    for (let i = 0; i < 4; i += 1) {
+      const torpCount = plan.ships[i].slots.filter((e) => e?.masterId === EQ_TORPEDO.id).length;
+      expect(torpCount).toBe(0);
+    }
+
+    // Ship 4 (Shigure K2 night-ci) MUST have 0 main guns and 2-3 torpedoes
+    const shigureGuns = plan.ships[4].slots.filter(
+      (e) =>
+        e?.masterId === EQ_SMALL_GUN.id ||
+        e?.masterId === EQ_HA_GUN_FD.id ||
+        e?.masterId === EQ_LIGHT_MED_GUN.id,
+    ).length;
+    const shigureTorps = plan.ships[4].slots.filter((e) => e?.masterId === EQ_TORPEDO.id).length;
+    expect(shigureGuns).toBe(0);
+    expect(shigureTorps).toBeGreaterThanOrEqual(2);
+    expect(shigureTorps).toBeLessThanOrEqual(3);
+    expect(validateEquipmentSetupRules(plan, TEST_CATALOG)).toEqual([]);
+  });
+
+  it('enforces CLT & Midget Sub rules: Kitakami K2 equips Midget Sub + 2x 15.2cm/OTO and never 20.3cm', () => {
+    const ships: SolveFleetShipInput[] = [
+      { ownedShip: makeOwnedShip(1, MASTER_KITAKAMI_K2.id), masterShip: MASTER_KITAKAMI_K2, role: 'shelling' },
+      { ownedShip: makeOwnedShip(2, MASTER_SENDAI_K2.id), masterShip: MASTER_SENDAI_K2, role: 'shelling' },
+    ];
+
+    const pool: OwnedEquipment[] = [
+      makeOwnedEquip(1201, EQ_MIDGET_SUB.id),
+      makeOwnedEquip(1202, EQ_MIDGET_SUB.id),
+      makeOwnedEquip(1203, EQ_MED_GUN.id, 6), // 20.3cm (No.3) — forbidden on CLT!
+      makeOwnedEquip(1204, EQ_MED_GUN.id, 6),
+      makeOwnedEquip(1205, EQ_OTO_SEC_GUN.id, 4),
+      makeOwnedEquip(1206, EQ_LIGHT_MED_GUN.id, 4),
+      makeOwnedEquip(1207, EQ_LIGHT_MED_GUN.id, 4),
+      makeOwnedEquip(1208, EQ_TORPEDO.id),
+      makeOwnedEquip(1209, EQ_SPF.id),
+    ];
+
+    const archetype: FleetArchetype = {
+      id: 'clt-cl-test',
+      mapId: '2-2',
+      label: '1CLT 1CL',
+      shipTypes: ['CLT', 'CL'],
+      source: 'curated',
+    };
+
+    const plan = solveFleetEquipment({
+      mapId: '2-2',
+      archetype,
+      ships,
+      ownedEquipment: pool,
+      catalog: TEST_CATALOG,
+      hqLevel: 100,
+      targetAirPower: 0,
+    });
+
+    const kitakamiIds = plan.ships[0].slots.map((e) => e?.masterId ?? null);
+    expect(kitakamiIds).toContain(EQ_MIDGET_SUB.id);
+    expect(kitakamiIds).not.toContain(EQ_MED_GUN.id);
+    expect(kitakamiIds).not.toContain(EQ_TORPEDO.id);
+    const cltGunCount = kitakamiIds.filter(
+      (id) => id === EQ_OTO_SEC_GUN.id || id === EQ_LIGHT_MED_GUN.id,
+    ).length;
+    expect(cltGunCount).toBe(2);
+
+    const sendaiIds = plan.ships[1].slots.map((e) => e?.masterId ?? null);
+    expect(sendaiIds).not.toContain(EQ_MIDGET_SUB.id);
+    expect(sendaiIds).not.toContain(EQ_SPF.id);
+    expect(validateEquipmentSetupRules(plan, TEST_CATALOG)).toEqual([]);
+  });
+
+  it('prioritizes 3-piece OASW synergy (Sonar + DCP + DC) on 1-5 for DD and DE', () => {
+    const ships: SolveFleetShipInput[] = [
+      { ownedShip: makeOwnedShip(1, MASTER_DD.id, { level: 99 }), masterShip: MASTER_DD, role: 'oasw' },
+      { ownedShip: makeOwnedShip(2, MASTER_DE.id, { level: 99 }), masterShip: MASTER_DE, role: 'oasw' },
+    ];
+
+    const pool: OwnedEquipment[] = [
+      makeOwnedEquip(1301, EQ_SONAR_HFDF.id), // +12
+      makeOwnedEquip(1302, EQ_SONAR.id),      // +10
+      makeOwnedEquip(1303, EQ_DEPTH_CHARGE.id), // id 45 (DCP, +8)
+      makeOwnedEquip(1304, EQ_DEPTH_CHARGE.id), // id 45 (DCP, +8)
+      makeOwnedEquip(1305, EQ_PURE_DC.id),      // id 226 (DC, +4)
+      makeOwnedEquip(1306, EQ_PURE_DC.id),      // id 226 (DC, +4)
+    ];
+
+    const archetype: FleetArchetype = {
+      id: '1-5-synergy',
+      mapId: '1-5',
+      label: '1DD 1DE',
+      shipTypes: ['DD', 'DE'],
+      source: 'curated',
+    };
+
+    const plan = solveFleetEquipment({
+      mapId: '1-5',
+      archetype,
+      ships,
+      ownedEquipment: pool,
+      catalog: TEST_CATALOG,
+      hqLevel: 100,
+      targetAirPower: 0,
+    });
+
+    for (const shipPlan of plan.ships) {
+      const ids = shipPlan.slots.map((e) => e?.masterId);
+      expect(ids.some((id) => id === EQ_SONAR_HFDF.id || id === EQ_SONAR.id)).toBe(true);
+      expect(ids).toContain(EQ_DEPTH_CHARGE.id);
+      expect(ids).toContain(EQ_PURE_DC.id);
+      expect(shipPlan.canOasw).toBe(true);
+    }
+    expect(validateEquipmentSetupRules(plan, TEST_CATALOG)).toEqual([]);
+  });
+
+  it('evaluateEquippedFleet preserves player gear, computes accurate stats/routing, and handles duplicate claims safely', () => {
+    const ownedEquipment: OwnedEquipment[] = [
+      makeOwnedEquip(2001, EQ_HA_GUN_FD.id, 6),
+      makeOwnedEquip(2002, EQ_HA_GUN_FD.id, 6),
+      makeOwnedEquip(2003, EQ_SMALL_AIR_RADAR.id, 0),
+      makeOwnedEquip(2004, EQ_SONAR_HFDF.id, 0),
+      makeOwnedEquip(2005, EQ_DEPTH_CHARGE.id, 0),
+      makeOwnedEquip(2006, EQ_PURE_DC.id, 0),
+      makeOwnedEquip(2007, EQ_TURBINE.id, 0),
+    ];
+
+    const ships: SolveFleetShipInput[] = [
+      {
+        ownedShip: makeOwnedShip(1, MASTER_AKIZUKI.id, {
+          hasExSlot: true,
+          slotInstanceIds: [2001, 2002, 2003],
+          exSlotInstanceId: 2007,
+        }),
+        masterShip: MASTER_AKIZUKI,
+        role: 'aaci',
+      },
+      {
+        ownedShip: makeOwnedShip(2, MASTER_DD.id, {
+          hasExSlot: false,
+          // Deliberately includes duplicate 2001 to verify graceful warning + skip
+          slotInstanceIds: [2004, 2005, 2006, 2001],
+        }),
+        masterShip: MASTER_DD,
+        role: 'oasw',
+      },
+    ];
+
+    const archetype: FleetArchetype = {
+      id: 'user-default-test',
+      mapId: '1-5',
+      label: '2DD',
+      shipTypes: ['DD', 'DD'],
+      source: 'curated',
+    };
+
+    const plan = evaluateEquippedFleet({
+      mapId: '1-5',
+      archetype,
+      ships,
+      ownedEquipment,
+      catalog: TEST_CATALOG,
+      hqLevel: 100,
+      targetAirPower: 0,
+    });
+
+    expect(plan.equipmentMode).toBe('keep-equipped');
+    expect(plan.notes.some((n) => n.includes('User Default mode'))).toBe(true);
+    expect(plan.ships[0].slots.map((e) => e?.instanceId)).toEqual([2001, 2002, 2003]);
+    expect(plan.ships[0].exSlot?.instanceId).toBe(2007);
+    expect(plan.ships[0].aaciTypes).toContain(1);
+    // Ship 2 only has 3 main slots (slotCount=3), gets [2004, 2005, 2006]
+    expect(plan.ships[1].slots.map((e) => e?.instanceId)).toEqual([2004, 2005, 2006]);
+    expect(plan.ships[1].canOasw).toBe(true);
+    expect(plan.ships[1].displayedAsw).toBe(78 + 12 + 8 + 4);
+    expect(hasDuplicateEquipment(plan)).toBe(false);
+    expect(validateEquipmentSetupRules(plan, TEST_CATALOG)).toEqual([]);
+  });
+
+  it('validateEquipmentSetupRules flags Saiun, Carrier Recon, mixed Gun+Torp, illegal slot, and 0-plane violations', () => {
+    const saiun1 = makeOwnedEquip(3001, EQ_CARRIER_RECON.id);
+    const saiun2 = makeOwnedEquip(3002, EQ_CARRIER_RECON.id);
+    const gun1 = makeOwnedEquip(3003, EQ_SMALL_GUN.id);
+    const gun2 = makeOwnedEquip(3004, EQ_SMALL_GUN.id);
+    const torp1 = makeOwnedEquip(3005, EQ_TORPEDO.id);
+    const spf1 = makeOwnedEquip(3006, EQ_SPF.id);
+    const radarEx = makeOwnedEquip(3007, EQ_SMALL_SURF_RADAR.id);
+    const reconInZeroSlot = makeOwnedEquip(3008, EQ_RECON_SEAPLANE.id);
+
+    const badPlan: FleetCandidatePlan = {
+      id: 'invalid-test',
+      mapId: '2-5',
+      archetypeId: 'test',
+      archetypeLabel: 'test',
+      ships: [
+        {
+          ownedShip: makeOwnedShip(1, MASTER_CV.id),
+          masterShip: MASTER_CV,
+          role: 'carrier',
+          slots: [saiun1, saiun2, null, null],
+          exSlot: null,
+          fighterPower: 0,
+          displayedAsw: 0,
+          canOasw: false,
+          aaciTypes: [],
+          effectiveSpeed: 10,
+        },
+        {
+          ownedShip: makeOwnedShip(2, MASTER_DD.id, { hasExSlot: true }),
+          masterShip: MASTER_DD,
+          role: 'shelling',
+          slots: [gun1, gun2, torp1],
+          exSlot: radarEx, // Yuudachi K2 cannot equip small radar in exSlot
+          fighterPower: 0,
+          displayedAsw: 78,
+          canOasw: false,
+          aaciTypes: [],
+          effectiveSpeed: 10,
+        },
+        {
+          ownedShip: makeOwnedShip(3, MASTER_SENDAI_K2.id),
+          masterShip: MASTER_SENDAI_K2,
+          role: 'shelling',
+          slots: [spf1, null, null], // Sendai K2 cannot equip SPF
+          exSlot: null,
+          fighterPower: 0,
+          displayedAsw: 80,
+          canOasw: false,
+          aaciTypes: [],
+          effectiveSpeed: 10,
+        },
+        {
+          ownedShip: makeOwnedShip(4, MASTER_KITAKAMI_K2.id),
+          masterShip: MASTER_KITAKAMI_K2,
+          role: 'shelling',
+          slots: [reconInZeroSlot, null, null], // 0-plane slot + cannot equip recon
+          exSlot: null,
+          fighterPower: 0,
+          displayedAsw: 68,
+          canOasw: false,
+          aaciTypes: [],
+          effectiveSpeed: 10,
+        },
+      ],
+      totalFighterPower: 0,
+      targetAirPower: 0,
+      losByCn: { 1: 0, 2: 0, 3: 0, 4: 0 },
+      fleetSpeed: 10,
+      routing: {
+        mapId: '2-5',
+        summary: {} as FleetCandidatePlan['routing']['summary'],
+        bossReachProbability: 0,
+        routes: [],
+        guaranteedBoss: false,
+      },
+      nodeFormations: {},
+      notes: [],
+    };
+
+    const violations = validateEquipmentSetupRules(badPlan, TEST_CATALOG);
+    expect(violations.some((v) => v.includes('Saiun'))).toBe(true);
+    expect(violations.some((v) => v.includes('Carrier Recons'))).toBe(true);
+    expect(violations.some((v) => v.includes('Main Guns') && v.includes('Torpedoes'))).toBe(true);
+    expect(violations.some((v) => v.includes('Reinforcement Expansion'))).toBe(true);
+    expect(violations.some((v) => v.includes('cannot equip'))).toBe(true);
+    expect(violations.some((v) => v.includes('0-plane slot'))).toBe(true);
+  });
+});
+

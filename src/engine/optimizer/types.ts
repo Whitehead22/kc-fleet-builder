@@ -7,6 +7,8 @@ import type { LbasPlan, SupportPlans } from './lbasAndSupport';
 
 export type MoraleMode = 'normal' | 'sparkled';
 
+export type EquipmentMode = 'optimize' | 'keep-equipped';
+
 export type ShipRole =
   | 'shelling'
   | 'carrier'
@@ -39,6 +41,7 @@ export interface FleetArchetype {
 export interface OptimizerConstraints {
   readonly excludedShipInstanceIds?: readonly number[];
   readonly moraleMode?: MoraleMode;
+  readonly equipmentMode?: EquipmentMode;
   readonly phase?: number;
   readonly maxFleetSize?: number;
   readonly questPresetId?: string;
@@ -89,6 +92,7 @@ export interface FleetCandidatePlan {
   /** Per-node formation override (e.g. Vanguard=6 or Line Ahead=1 on pre-boss nodes) */
   readonly nodeFormations: Readonly<Record<string, SimFormation>>;
   readonly notes: readonly string[];
+  readonly equipmentMode?: EquipmentMode;
   readonly lbasPlan?: LbasPlan | null;
   readonly supportPlans?: SupportPlans | null;
   readonly questCompliance?: QuestComplianceSummary | null;

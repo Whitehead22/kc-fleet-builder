@@ -205,8 +205,178 @@ const DEMO_EQUIPMENT_BATCHES: readonly DemoEquipBatch[] = [
 ];
 
 /**
+ * Deterministically equips a ship using authentic, unique equipment instances
+ * from the generated demo pool so "User's Equipped" mode and transfer indicators
+ * work immediately after loading the demo arsenal.
+ */
+function assignDemoDefaultEquipment(
+  ships: OwnedShip[],
+  equipment: OwnedEquipment[],
+): void {
+  const used = new Set<number>();
+  const take = (masterIds: readonly number[]): number => {
+    for (const mid of masterIds) {
+      for (const eq of equipment) {
+        if (eq.masterId === mid && !used.has(eq.instanceId)) {
+          used.add(eq.instanceId);
+          return eq.instanceId;
+        }
+      }
+    }
+    return -1;
+  };
+
+  const fillShip = (
+    ship: OwnedShip,
+    mainSpecs: ReadonlyArray<readonly number[]>,
+    exSpec?: readonly number[],
+  ): void => {
+    ship.slotInstanceIds = Array.from({ length: ship.slotInstanceIds.length }, (_, idx) => {
+      const spec = mainSpecs[idx];
+      return spec ? take(spec) : -1;
+    });
+    if (ship.hasExSlot && exSpec) {
+      const exId = take(exSpec);
+      if (exId > 0) {
+        ship.exSlotInstanceId = exId;
+      }
+    }
+  };
+
+  for (const ship of ships) {
+    switch (ship.masterId) {
+      // DDs
+      case 145: // Shigure K2 (TCI)
+        fillShip(ship, [[58, 15], [58, 15], [58, 15]], [129, 40]);
+        break;
+      case 195: // Ayanami K2 (DA)
+        fillShip(ship, [[63, 91, 2], [63, 91, 2], [29, 28, 106]], [40, 84]);
+        break;
+      case 144: // Yuudachi K2 (DA)
+        fillShip(ship, [[63, 91, 2], [63, 91, 2], [29, 28, 106]], [40, 84]);
+        break;
+      case 330: // Akizuki Kai (AACI)
+        fillShip(ship, [[122], [122], [106, 30]], [40, 84]);
+        break;
+      case 464: // Kasumi K2 (TCI / DA)
+        fillShip(ship, [[122, 63, 91, 2], [122, 63, 91, 2], [74, 101, 29, 28]], [106, 40]);
+        break;
+      case 426: // Fubuki K2
+        fillShip(ship, [[122, 63, 91, 2], [122, 63, 91, 2], [106, 28, 29]]);
+        break;
+      case 229: // Shimakaze Kai
+        fillShip(ship, [[122, 63, 91, 2], [122, 63, 91, 2], [29, 28, 15]]);
+        break;
+
+      // DEs (OASW 3-piece synergy)
+      case 377: // Kunashiri Kai
+        fillShip(ship, [[149, 47, 46], [45], [226]]);
+        break;
+      case 524: // Etorofu
+        fillShip(ship, [[149, 47, 46], [45, 226]]);
+        break;
+
+      // CLs
+      case 200: // Abukuma K2 (Midget Sub + 2x light gun)
+        fillShip(ship, [[65, 122, 2], [65, 122, 2], [41]], [106, 40]);
+        break;
+      case 488: // Yura K2 (Midget Sub + 2x HA/gun)
+        fillShip(ship, [[122, 65, 2], [122, 65, 2], [41]], [106, 40]);
+        break;
+      case 141: // Isuzu K2 (OASW)
+        fillShip(ship, [[149, 47, 46], [45], [226]]);
+        break;
+      case 158: // Sendai K2 (DA + Night Recon)
+        fillShip(ship, [[50, 90, 65], [50, 90, 65], [102, 59, 25]]);
+        break;
+      case 321: // Ooyodo Kai (DA + Recon + Radar)
+        fillShip(ship, [[50, 90, 65], [50, 90, 65], [59, 25], [29, 28, 31]], [40, 84]);
+        break;
+
+      // CLTs (2x secondary / 15.2cm + Midget Sub — NO 20.3cm!)
+      case 119: // Kitakami K2
+        fillShip(ship, [[134, 65, 66], [134, 65, 66], [41]], [129, 40]);
+        break;
+      case 118: // Ooi K2
+        fillShip(ship, [[134, 65, 66], [134, 65, 66], [41]], [129, 40]);
+        break;
+
+      // CAs & CAVs
+      case 319: // Myoukou K2
+      case 192: // Nachi K2
+      case 194: // Haguro K2
+        fillShip(ship, [[50, 90], [50, 90], [59, 25, 102], [29, 28, 31, 106]], [40, 84]);
+        break;
+      case 428: // Maya K2
+        fillShip(ship, [[50, 90], [66, 91], [59, 25], [40, 84]], [106, 33]);
+        break;
+      case 188: // Tone K2 (CAV)
+      case 189: // Chikuma K2 (CAV)
+        fillShip(ship, [[50, 90], [50, 90], [165, 59, 25], [59, 25, 26, 80]], [40, 84]);
+        break;
+
+      // FBB / BB / BBV
+      case 149: // Kongou K2
+      case 150: // Hiei K2
+      case 151: // Haruna K2
+      case 152: // Kirishima K2
+        fillShip(ship, [[103, 105, 8, 7], [103, 105, 8, 7], [59, 25], [116, 36]], [33, 40]);
+        break;
+      case 541: // Nagato K2 (can equip SPF)
+        fillShip(ship, [[105, 9, 8], [105, 9, 8], [59, 25], [116, 36]], [33, 40]);
+        break;
+      case 276: // Mutsu Kai
+        fillShip(ship, [[105, 9, 8], [105, 9, 8], [59, 25], [116, 36]]);
+        break;
+      case 553: // Ise K2 (5 slots)
+        fillShip(ship, [[105, 9, 8], [105, 9, 8], [165, 80, 26], [165, 80, 26], [116, 36]], [33, 40]);
+        break;
+      case 411: // Fusou K2
+        fillShip(ship, [[105, 9, 8], [105, 9, 8], [116, 36], [80, 26, 165]]);
+        break;
+
+      // CVs / CVB / CVL (canonical CVCI TB + DB + Fighter; AT MOST 1 Saiun across entire roster)
+      case 461: // Shoukaku K2 (holds the single Saiun)
+        fillShip(ship, [[94, 52, 18], [100, 57, 24], [22, 55, 21], [54]], [33, 40]);
+        break;
+      case 462: // Zuikaku K2
+      case 277: // Akagi Kai
+      case 278: // Kaga Kai
+      case 156: // Taihou Kai
+        fillShip(ship, [[93, 52, 18], [100, 57, 24, 60], [22, 53, 55, 21], [22, 53, 55, 21]], [33, 40]);
+        break;
+      case 157: // Ryuujou K2
+      case 408: // Junyou K2
+        fillShip(ship, [[52, 18], [57, 24, 60], [22, 55, 21], [22, 55, 21]], [33, 40]);
+        break;
+
+      // AV
+      case 106: // Chitose A
+        fillShip(ship, [[26, 80, 25], [26, 80, 25], [41]]);
+        break;
+
+      // Submarines
+      case 127: // I-58
+      case 191: // I-19
+      case 128: // I-8
+        fillShip(ship, [[95, 15]]);
+        break;
+
+      // AS
+      case 184: // Taigei
+        fillShip(ship, [[25, 59], [75], [75]]);
+        break;
+
+      default:
+        break;
+    }
+  }
+}
+
+/**
  * Generates a realistic mid/end-game admiral arsenal (HQ Lv. 115)
- * with verified master IDs covering Worlds 1-7 fleet archetypes.
+ * with verified master IDs covering Worlds 1-7 fleet archetypes and
+ * unique canonical default equipment setups.
  */
 export function createDemoArsenal(): PlayerArsenal {
   const ships: OwnedShip[] = DEMO_SHIP_SEEDS.map((seed, index) => ({
@@ -235,6 +405,8 @@ export function createDemoArsenal(): PlayerArsenal {
       });
     }
   }
+
+  assignDemoDefaultEquipment(ships, equipment);
 
   return {
     hqLevel: 115,

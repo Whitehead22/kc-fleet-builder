@@ -6,6 +6,7 @@ import {
   getBaseShipRootId,
   hasDuplicateEquipment,
   optimizeFleetForMap,
+  validateEquipmentSetupRules,
 } from '../optimizer';
 import type {
   FleetCandidatePlan,
@@ -122,6 +123,9 @@ export function evaluateCandidateCompliance(
   const fleetSize = candidate.ships.length;
   const fleetSizeValid = fleetSize >= 1 && fleetSize <= 7;
 
+  const setupViolations = validateEquipmentSetupRules(candidate, catalog);
+  const setupRulesValid = setupViolations.length === 0;
+
   return [
     {
       name: 'route-reaches-boss',
@@ -154,6 +158,13 @@ export function evaluateCandidateCompliance(
       name: 'fleet-size-valid',
       passed: fleetSizeValid,
       detail: `ships=${fleetSize} (expected 1..7)`,
+    },
+    {
+      name: 'equipment-setup-rules',
+      passed: setupRulesValid,
+      detail: setupRulesValid
+        ? 'All KanColle Equipment Setup rules satisfied'
+        : setupViolations.join('; '),
     },
   ];
 }
