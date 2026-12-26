@@ -822,7 +822,17 @@ describe('archetypes (curated, dynamic, and hybrid)', () => {
       cn: 4,
       minLos: 25,
     });
-    expect(CURATED_ARCHETYPES['6-2']?.map((a) => a.losRequirement?.minLos)).toEqual([50, 40, 32]);
+    expect(CURATED_ARCHETYPES['6-2']?.find((a) => a.id === '6-2-1bb-1cv-1ca-1cl-2dd')?.losRequirement?.minLos).toBe(50);
+    expect(CURATED_ARCHETYPES['6-2']?.find((a) => a.id === '6-2-2bb-1ca-1cl-2dd')?.losRequirement?.minLos).toBe(40);
+    expect(CURATED_ARCHETYPES['6-2']?.find((a) => a.id === '6-2-1cl-5dd')?.losRequirement?.minLos).toBe(32);
+    expect(CURATED_ARCHETYPES['6-2']?.find((a) => a.id === '6-2-1av-1bb-1cv-1cav-2dd')?.losRequirement).toEqual({
+      cn: 3,
+      minLos: 50,
+    });
+    expect(CURATED_ARCHETYPES['6-2']?.find((a) => a.id === '6-2-1bb-1cv-1cav-1clt-2dd')?.losRequirement).toEqual({
+      cn: 3,
+      minLos: 50,
+    });
     expect(CURATED_ARCHETYPES['6-4']?.[0]?.shipTypes).toEqual(['CL', 'FBB', 'CAV', 'DD', 'DD', 'DD']);
     expect(CURATED_ARCHETYPES['6-4']?.[0]?.requiresFast).toBe(true);
     expect(CURATED_ARCHETYPES['6-5']?.find((a) => a.id === '6-5-north-heavy')?.losRequirement).toEqual({
@@ -870,5 +880,23 @@ describe('archetypes (curated, dynamic, and hybrid)', () => {
         ).toBeGreaterThanOrEqual(minExpected);
       }
     }
+  });
+
+  it('broadens beyond curated archetypes using dynamic exploration up to targetCount', () => {
+    const fullArsenal = createFullArsenal();
+    const curatedCount = (CURATED_ARCHETYPES['4-1'] ?? []).length;
+    const targetCount = curatedCount + 4;
+    const broadened = generateCandidateArchetypes(
+      '4-1',
+      fullArsenal,
+      catalog,
+      undefined,
+      targetCount,
+    );
+
+    expect(broadened.length).toBeGreaterThan(curatedCount);
+    expect(broadened.length).toBeLessThanOrEqual(targetCount);
+    expect(broadened.some((a) => a.source === 'curated')).toBe(true);
+    expect(broadened.some((a) => a.source === 'dynamic')).toBe(true);
   });
 });

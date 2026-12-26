@@ -139,6 +139,9 @@ function compileShips(rawShipData, shipTranslations, stypeLookup) {
     if (raw.canOASW === true) entry.canOASW = true;
     if (raw.hasBuiltInFD === true) entry.hasBuiltInFD = true;
     if (raw.canZuiunCI === true) entry.canZuiunCI = true;
+    if (typeof raw.attackSpecial === 'number' && raw.attackSpecial > 0) {
+      entry.attackSpecial = raw.attackSpecial;
+    }
 
     const excludeEquip = sanitizeSlotTypeMap(raw.excludeEquip);
     if (excludeEquip) entry.excludeEquip = excludeEquip;
@@ -435,12 +438,28 @@ function main() {
       '} catch (err) {',
       '  self.postMessage({ type: "error", message: "importScripts failed: " + String(err && err.stack || err) });',
       '}',
+      'var __eqDataReady = false;',
+      'var __eqDataLoading = false;',
+      'var __eqDataWaiters = [];',
+      'function ensureEqDataReady(cb) {',
+      '  if (__eqDataReady) { cb(); return; }',
+      '  __eqDataWaiters.push(cb);',
+      '  if (__eqDataLoading) return;',
+      '  __eqDataLoading = true;',
+      '  initEQDATA(function() {',
+      '    __eqDataReady = true;',
+      '    __eqDataLoading = false;',
+      '    var q = __eqDataWaiters.splice(0);',
+      '    for (var i = 0; i < q.length; i++) q[i]();',
+      '  });',
+      '}',
       'onmessage = function(e) {',
       '  try {',
       '    switch (e.data.type) {',
       '      case "init":',
-      '        initEQDATA(function() {',
+      '        ensureEqDataReady(function() {',
       '          try {',
+      '            if (typeof MECHANICS !== "undefined") MECHANICS.specialAttacks = true;',
       '            SIM.runStatsWorker(self, e.data.dataInput, e.data.dataReplay, e.data.numSim);',
       '          } catch (err) {',
       '            self.postMessage({ type: "error", message: "runStatsWorker failed: " + String(err && err.stack || err) });',

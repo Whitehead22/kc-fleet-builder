@@ -3,12 +3,15 @@ import {
   LBAS_MAP_CONFIGS,
   NORMAL_MAPS,
   SORTIE_QUEST_PRESETS,
+  getMapMetaProfile,
   getMapRouting,
   getQuestPreset,
   getWorldNumber,
   isExtraOperation,
   isLbasMap,
   type EquipmentMode,
+  type MapMetaCategory,
+  type MapMetaProfile,
   type MoraleMode,
   type OptimizerBudget,
   type OptimizerProgress,
@@ -16,29 +19,36 @@ import {
 } from '../engine';
 import type { MapId } from '../types/domain';
 
-export type PrecisionPreset = 'fast' | 'balanced' | 'deep';
+export type PrecisionPreset = 'fast' | 'balanced' | 'deep' | 'ultra';
 
 export const PRECISION_BUDGETS: Record<PrecisionPreset, OptimizerBudget> = {
   fast: {
-    stage1Candidates: 6,
-    stage1Runs: 80,
-    stage2TopN: 3,
-    stage2Runs: 250,
-    maxLocalSwaps: 3,
+    stage1Candidates: 12,
+    stage1Runs: 100,
+    stage2TopN: 4,
+    stage2Runs: 400,
+    maxLocalSwaps: 6,
   },
   balanced: {
-    stage1Candidates: 10,
+    stage1Candidates: 24,
     stage1Runs: 200,
-    stage2TopN: 4,
-    stage2Runs: 1000,
-    maxLocalSwaps: 5,
+    stage2TopN: 6,
+    stage2Runs: 1200,
+    maxLocalSwaps: 12,
   },
   deep: {
-    stage1Candidates: 12,
-    stage1Runs: 300,
-    stage2TopN: 5,
-    stage2Runs: 2000,
-    maxLocalSwaps: 6,
+    stage1Candidates: 40,
+    stage1Runs: 350,
+    stage2TopN: 10,
+    stage2Runs: 2500,
+    maxLocalSwaps: 18,
+  },
+  ultra: {
+    stage1Candidates: 60,
+    stage1Runs: 500,
+    stage2TopN: 12,
+    stage2Runs: 4000,
+    maxLocalSwaps: 24,
   },
 };
 
@@ -87,10 +97,71 @@ const PRECISION_OPTIONS: ReadonlyArray<{
   label: string;
   hint: string;
 }> = [
-  { value: 'fast', label: 'Fast', hint: '6 cand · 250 verify runs' },
-  { value: 'balanced', label: 'Balanced', hint: '10 cand · 1000 verify runs' },
-  { value: 'deep', label: 'Deep', hint: '12 cand · 2000 verify runs' },
+  { value: 'fast', label: 'Fast', hint: '12 cand · 400 verify runs' },
+  { value: 'balanced', label: 'Balanced', hint: '24 cand · 1200 verify runs' },
+  { value: 'deep', label: 'Deep', hint: '40 cand · 2500 verify runs' },
+  { value: 'ultra', label: 'Ultra', hint: '60 cand · 4000 verify runs' },
 ];
+
+function getCategoryBadge(category: MapMetaCategory): {
+  label: string;
+  background: string;
+  color: string;
+  border: string;
+} {
+  switch (category) {
+    case 'eo':
+      return {
+        label: 'EO',
+        background: 'rgba(244, 63, 94, 0.18)',
+        color: '#fda4af',
+        border: 'rgba(244, 63, 94, 0.4)',
+      };
+    case 'ranking':
+      return {
+        label: 'Ranking',
+        background: 'rgba(245, 158, 11, 0.18)',
+        color: '#fcd34d',
+        border: 'rgba(245, 158, 11, 0.4)',
+      };
+    case 'xp-farm':
+      return {
+        label: 'XP-Farm',
+        background: 'rgba(16, 185, 129, 0.18)',
+        color: '#6ee7b7',
+        border: 'rgba(16, 185, 129, 0.4)',
+      };
+    default:
+      return {
+        label: 'Standard',
+        background: 'rgba(148, 163, 184, 0.16)',
+        color: '#cbd5e1',
+        border: 'rgba(148, 163, 184, 0.35)',
+      };
+  }
+}
+
+function getUseCasePills(meta: MapMetaProfile): string[] {
+  const f = meta.useCaseFlags;
+  const pills: string[] = [];
+  if (f.antiInstallation === 'primary') pills.push('Anti-Installation');
+  else if (f.antiInstallation === 'secondary') pills.push('Anti-Install (Secondary)');
+  if (f.specialTouch) {
+    const label =
+      f.specialTouch === 'any'
+        ? 'Special Touch'
+        : `Special Touch (${f.specialTouch[0]!.toUpperCase()}${f.specialTouch.slice(1)})`;
+    pills.push(label);
+  }
+  if (f.aswProfile === 'full-trio') pills.push('Full ASW Trio');
+  else if (f.aswProfile === 'hybrid-1sonar') pills.push('Hybrid 1-Sonar OASW');
+  else if (f.aswProfile === 'cvl-oasw') pills.push('CVL OASW');
+  if (f.nightBattleFocus) pills.push('Night Battle');
+  if (f.aaciPriority === 'high') pills.push('AACI Priority');
+  if (f.fastPlusMeta) pills.push('Fast+ Route');
+  if (f.allowClMidgetSubOnSubBoss) pills.push('CL Midget Sub');
+  return pills;
+}
 
 function getMaxPhasesForMap(mapId: MapId): number {
   if (mapId === '7-5') return 3;
@@ -206,6 +277,9 @@ export function OptimizerControls({
   const activeQuest = questPresetId ? getQuestPreset(questPresetId) : undefined;
   const mapHasLbas = isLbasMap(mapId);
   const lbasConfig = LBAS_MAP_CONFIGS[mapId];
+  const mapMeta = getMapMetaProfile(mapId);
+  const categoryBadge = mapMeta ? getCategoryBadge(mapMeta.category) : null;
+  const useCasePills = mapMeta ? getUseCasePills(mapMeta) : [];
 
   const progressPct =
     progress && progress.totalSteps > 0
@@ -340,7 +414,12 @@ export function OptimizerControls({
               aria-pressed={equipmentMode === 'optimize'}
               title="Run the constraint-first optimizer to pick the best unique equipment"
               onClick={() => onEquipmentModeChange('optimize')}
-              style={getSegmentButtonStyle(equipmentMode === 'optimize', isRunning)}
+              style={{
+                ...getSegmentButtonStyle(equipmentMode === 'optimize', isRunning),
+                padding: '0.45rem 0.45rem',
+                fontSize: '0.8rem',
+                whiteSpace: 'nowrap',
+              }}
             >
               Optimizer Best
             </button>
@@ -350,14 +429,19 @@ export function OptimizerControls({
               aria-pressed={equipmentMode === 'keep-equipped'}
               title="Keep each ship's currently equipped default gear from your imported arsenal"
               onClick={() => onEquipmentModeChange('keep-equipped')}
-              style={getSegmentButtonStyle(equipmentMode === 'keep-equipped', isRunning)}
+              style={{
+                ...getSegmentButtonStyle(equipmentMode === 'keep-equipped', isRunning),
+                padding: '0.45rem 0.45rem',
+                fontSize: '0.8rem',
+                whiteSpace: 'nowrap',
+              }}
             >
               User&apos;s Equipped
             </button>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', minWidth: 0 }}>
           <span style={labelTextStyle}>Simulation Precision</span>
           <div style={segmentedGroupStyle} role="group" aria-label="Simulation Precision">
             {PRECISION_OPTIONS.map((opt) => (
@@ -368,7 +452,12 @@ export function OptimizerControls({
                 aria-pressed={precisionPreset === opt.value}
                 title={opt.hint}
                 onClick={() => onPrecisionPresetChange(opt.value)}
-                style={getSegmentButtonStyle(precisionPreset === opt.value, isRunning)}
+                style={{
+                  ...getSegmentButtonStyle(precisionPreset === opt.value, isRunning),
+                  padding: '0.45rem 0.4rem',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap',
+                }}
               >
                 {opt.label}
               </button>
@@ -376,6 +465,118 @@ export function OptimizerControls({
           </div>
         </div>
       </div>
+
+      {mapMeta && categoryBadge && (
+        <aside
+          className="kcnav-map-intel"
+          aria-label="KCNav Veteran Map Intel"
+          style={{
+            background: 'rgba(15, 23, 42, 0.9)',
+            border: '1px solid #1e3a5f',
+            borderRadius: '8px',
+            padding: '0.7rem 0.9rem',
+            fontSize: '0.8rem',
+            color: '#cbd5e1',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.45rem',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '0.45rem 0.65rem',
+            }}
+          >
+            <strong style={{ color: '#f1f5f9', fontSize: '0.82rem' }}>
+              KCNav Veteran Map Intel ({mapId})
+            </strong>
+            <span
+              style={{
+                padding: '0.12rem 0.5rem',
+                borderRadius: '999px',
+                background: categoryBadge.background,
+                color: categoryBadge.color,
+                border: `1px solid ${categoryBadge.border}`,
+                fontWeight: 700,
+                fontSize: '0.72rem',
+              }}
+            >
+              {categoryBadge.label}
+            </span>
+            <span style={{ color: '#94a3b8', fontSize: '0.76rem', fontVariantNumeric: 'tabular-nums' }}>
+              {mapMeta.kcnavSampleRuns.toLocaleString()} HQ≥115 runs
+            </span>
+            {useCasePills.map((pill) => (
+              <span
+                key={pill}
+                style={{
+                  padding: '0.12rem 0.48rem',
+                  borderRadius: '999px',
+                  background: 'rgba(56, 189, 248, 0.14)',
+                  color: '#7dd3fc',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                }}
+              >
+                {pill}
+              </span>
+            ))}
+          </div>
+
+          <div style={{ color: '#cbd5e1', lineHeight: 1.4 }}>{mapMeta.summary}</div>
+
+          {mapMeta.topKcnavComps.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem 0.75rem', fontSize: '0.76rem', color: '#94a3b8' }}>
+              <span style={{ color: '#e2e8f0', fontWeight: 600 }}>Top Comps:</span>
+              {mapMeta.topKcnavComps.slice(0, 3).map((entry) => (
+                <span key={entry.comp} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  <code style={{ color: '#bae6fd' }}>{entry.comp}</code> ({entry.sharePct.toFixed(1)}%)
+                </span>
+              ))}
+            </div>
+          )}
+
+          {mapMeta.levelingNodeNotes && mapMeta.levelingNodeNotes.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.3rem',
+                marginTop: '0.15rem',
+                paddingTop: '0.45rem',
+                borderTop: '1px solid #1e293b',
+              }}
+            >
+              <span style={{ color: '#6ee7b7', fontSize: '0.74rem', fontWeight: 700 }}>
+                Leveling / XP-Farm Nodes:
+              </span>
+              {mapMeta.levelingNodeNotes.map((note) => (
+                <div
+                  key={note.node}
+                  style={{
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    border: '1px solid rgba(16, 185, 129, 0.25)',
+                    borderRadius: '6px',
+                    padding: '0.35rem 0.6rem',
+                    fontSize: '0.76rem',
+                    color: '#d1fae5',
+                    lineHeight: 1.35,
+                  }}
+                >
+                  <strong style={{ color: '#6ee7b7' }}>{note.node}</strong> — {note.label} (
+                  {note.kcnavRuns.toLocaleString()} runs) · Comps:{' '}
+                  <span style={{ color: '#a7f3d0' }}>{note.topComps.join(', ')}</span> · Gear:{' '}
+                  <span style={{ color: '#cbd5e1' }}>{note.gearPattern}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </aside>
+      )}
 
       {activeQuest && (
         <div

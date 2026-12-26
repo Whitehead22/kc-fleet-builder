@@ -83,7 +83,7 @@ export function App() {
   const [phase, setPhase] = useState<number>(1);
   const [moraleMode, setMoraleMode] = useState<MoraleMode>('normal');
   const [equipmentMode, setEquipmentMode] = useState<EquipmentMode>('optimize');
-  const [precisionPreset, setPrecisionPreset] = useState<PrecisionPreset>('fast');
+  const [precisionPreset, setPrecisionPreset] = useState<PrecisionPreset>('balanced');
   const [questPresetId, setQuestPresetId] = useState<string>('');
   const [enableLbas, setEnableLbas] = useState<boolean>(() => isLbasMap('2-5'));
   const [enableNodeSupport, setEnableNodeSupport] = useState<boolean>(false);
@@ -202,7 +202,7 @@ export function App() {
 
   const handleCancel = useCallback(() => {
     cancelledRef.current = true;
-    activePoolRef.current?.cancel();
+    activePoolRef.current?.dispose();
     activePoolRef.current = null;
     setIsRunning(false);
     setProgress(null);
@@ -225,11 +225,12 @@ export function App() {
 
     const concurrency = Math.max(
       1,
-      Math.min(4, typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4),
+      Math.min(8, typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4),
     );
     const pool = new SimulatorPool(
       () => createBrowserSimulatorWorker('/vendor/kancolle-replay'),
       concurrency,
+      { reuseWorkers: true },
     );
     activePoolRef.current = pool;
 
@@ -272,6 +273,7 @@ export function App() {
         setRunError(message);
       }
     } finally {
+      pool.dispose();
       activePoolRef.current = null;
       if (!cancelledRef.current) {
         setIsRunning(false);

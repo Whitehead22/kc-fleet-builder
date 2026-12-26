@@ -4,6 +4,7 @@ import {
   getNodePeakAirPower,
   getRouteTargetAirPower,
 } from '../../data/enemyComps';
+import { getMapMetaProfile } from '../../data/kcnavMeta';
 import type { MasterDataCatalog } from '../../data/masterData';
 import type { MapId, PlayerArsenal } from '../../types/domain';
 import {
@@ -16,7 +17,11 @@ import type { SortieQuestPreset } from '../quests/presets';
 import { evaluateMapRoute, getMapRouting } from '../routing';
 import type { SimEquipInput, SimShipInput, SimSortieConfig } from '../simulator/types';
 import { generateCandidateArchetypes } from './archetypes';
-import { evaluateEquippedFleet, solveFleetEquipment } from './equipSolver';
+import {
+  createSpecialTouchVariantPlan,
+  evaluateEquippedFleet,
+  solveFleetEquipment,
+} from './equipSolver';
 import {
   assertNoDuplicateSortieAssets,
   buildSupportFleets,
@@ -24,7 +29,11 @@ import {
   isLbasMap,
   planLbas,
 } from './lbasAndSupport';
-import { filterAvailableShips, selectShipsForArchetype } from './shipScorer';
+import {
+  filterAvailableShips,
+  getBaseShipRootId,
+  selectShipsForArchetype,
+} from './shipScorer';
 import type { TournamentMutation } from './tournament';
 import { runTwoStageTournament } from './tournament';
 import type {
@@ -59,6 +68,46 @@ function choosePrimaryRouteNodes(candidate: FleetCandidatePlan): string[] {
     [...candidate.routing.routes].sort((a, b) => b.probability - a.probability)[0];
 
   return chosenRoute ? [...chosenRoute.path] : [mapDef.startNode, ...mapDef.bossNodes];
+}
+
+function planSignature(candidate: FleetCandidatePlan): string {
+  const shipsPart = candidate.ships
+    .map((ship) => {
+      const slots = ship.slots
+        .map((item) =>
+          item ? `${item.instanceId}:${item.masterId}:${item.stars}:${item.ace}` : '_',
+        )
+        .join(',');
+      const ex = ship.exSlot
+        ? `${ship.exSlot.instanceId}:${ship.exSlot.masterId}:${ship.exSlot.stars}:${ship.exSlot.ace}`
+        : '_';
+      return `${ship.ownedShip.instanceId}:${ship.masterShip.id}[${slots}|${ex}]`;
+    })
+    .join(';');
+
+  const formationsPart = Object.entries(candidate.nodeFormations)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([node, form]) => `${node}=${form}`)
+    .join(',');
+
+  return `${shipsPart}||${formationsPart}`;
+}
+
+function findLastMatchingSlotIndex(
+  ships: readonly { readonly masterShip: { readonly type: string } }[],
+  shipType: string,
+): number {
+  for (let i = ships.length - 1; i >= 0; i -= 1) {
+    if (ships[i]!.masterShip.type === shipType) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function isAaciSpecialist(masterShip: { readonly sclass: number | null; readonly id: number }): boolean {
+  const sc = masterShip.sclass;
+  return sc === 54 || sc === 91 || sc === 99 || masterShip.id === 428;
 }
 
 /**
@@ -267,8 +316,10 @@ function estimateTargetAirPowerForArchetype(
  *    optionally filtered/synthesized for an active sortie quest preset.
  * 2. Selects best-in-slot ships + Stage 2 reserves (no duplicate base ships or excluded IDs).
  * 3. Solves unique equipment constraints (routing gear -> adaptive Air Power -> e33 LoS -> OASW/AACI -> damage).
- * 4. Plans LBAS squadrons (6-4/6-5/7-4/7-5) and optional Node/Boss support fleets from unused assets.
- * 5. Runs the two-stage simulation tournament with bounded local mutations and Pareto ranking.
+ * 4. Expands Stage 1 candidates in 3 waves: base plans, Special Attack Touch variants,
+ *    and round-robin tactical variants (air tradeoff, reserve swaps, role toggles).
+ * 5. Plans LBAS squadrons (6-4/6-5/7-4/7-5) and optional Node/Boss support fleets from unused assets.
+ * 6. Runs the two-stage simulation tournament with 2-round hill-climbing and Pareto ranking.
  */
 export async function optimizeFleetForMap(
   params: OptimizeFleetForMapParams,
@@ -289,6 +340,9 @@ export async function optimizeFleetForMap(
     : undefined;
   const keepEquipped = constraints?.equipmentMode === 'keep-equipped';
   const buildPlan = keepEquipped ? evaluateEquippedFleet : solveFleetEquipment;
+  const stage1Target = Math.max(1, Math.floor(budget?.stage1Candidates ?? 24));
+  const mapDef = getMapRouting(mapId);
+  const mapMeta = getMapMetaProfile(mapId);
 
   onProgress?.({
     phase: 'generating',
@@ -302,26 +356,72 @@ export async function optimizeFleetForMap(
   });
 
   const availableShips = filterAvailableShips(arsenal, masterCatalog, constraints);
-  const baseArchetypes = generateCandidateArchetypes(mapId, arsenal, masterCatalog, constraints);
+  const baseArchetypes = generateCandidateArchetypes(
+    mapId,
+    arsenal,
+    masterCatalog,
+    constraints,
+    Math.max(12, stage1Target),
+  );
   const archetypes = activeQuest
     ? applyQuestToArchetypes(baseArchetypes, activeQuest, mapId, masterCatalog)
     : baseArchetypes;
 
-  const initialCandidates: FleetCandidatePlan[] = [];
-  const candidateMeta = new Map<
-    string,
-    {
-      archetype: FleetArchetype;
-      reserves: ReturnType<typeof selectShipsForArchetype> extends infer R
-        ? R extends { reserves: infer Res }
-          ? Res
-          : never
-        : never;
-      airTargets: { asTarget: number; asPlusTarget: number; apTarget: number };
-    }
-  >();
+  type SelectionResult = NonNullable<ReturnType<typeof selectShipsForArchetype>>;
+  type AirTargets = { asTarget: number; asPlusTarget: number; apTarget: number };
+  type CandidateMetaEntry = {
+    archetype: FleetArchetype;
+    reserves: SelectionResult['reserves'];
+    airTargets: AirTargets;
+  };
+  type PlayableEntry = {
+    archetype: FleetArchetype;
+    selection: SelectionResult;
+    airTargets: AirTargets;
+    basePlan: FleetCandidatePlan;
+    meta: CandidateMetaEntry;
+  };
 
+  const initialCandidates: FleetCandidatePlan[] = [];
+  const seenInitialSigs = new Set<string>();
+  const candidateMeta = new Map<string, CandidateMetaEntry>();
+  const playableEntries: PlayableEntry[] = [];
+
+  const isQuestValid = (candidate: FleetCandidatePlan): boolean => {
+    if (!activeQuest) return true;
+    return validateFleetAgainstQuest(
+      candidate.ships.map((s) => s.masterShip),
+      activeQuest,
+      masterCatalog,
+      mapId,
+    ).ok;
+  };
+
+  const registerCandidate = (plan: FleetCandidatePlan, meta: CandidateMetaEntry): boolean => {
+    if (initialCandidates.length >= stage1Target) return false;
+    if (!isQuestValid(plan)) return false;
+    const sig = planSignature(plan);
+    if (seenInitialSigs.has(sig)) return false;
+    seenInitialSigs.add(sig);
+    initialCandidates.push(plan);
+    candidateMeta.set(plan.id, meta);
+    return true;
+  };
+
+  const enrichPlan = (plan: FleetCandidatePlan, idSuffix?: string): FleetCandidatePlan =>
+    attachSortieSupportAndMeta(
+      idSuffix ? { ...plan, id: `${plan.id}#${idSuffix}` } : plan,
+      mapId,
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      constraints,
+      activeQuest,
+    );
+
+  // Wave 1: Base plan for every playable archetype (up to stage1Target)
   for (const archetype of archetypes) {
+    if (initialCandidates.length >= stage1Target) break;
     const selection = activeQuest
       ? selectShipsForQuestArchetype(archetype, availableShips, masterCatalog, activeQuest, constraints)
       : selectShipsForArchetype(archetype, availableShips, masterCatalog, constraints);
@@ -346,22 +446,244 @@ export async function optimizeFleetForMap(
       constraints,
     });
 
-    const plan = attachSortieSupportAndMeta(
-      solvedPlan,
-      mapId,
-      arsenal,
-      masterCatalog,
-      enemyCatalog,
-      constraints,
-      activeQuest,
-    );
-
-    initialCandidates.push(plan);
-    candidateMeta.set(plan.id, {
+    const basePlan = enrichPlan(solvedPlan);
+    const meta: CandidateMetaEntry = {
       archetype,
       reserves: selection.reserves,
       airTargets,
+    };
+
+    registerCandidate(basePlan, meta);
+    playableEntries.push({
+      archetype,
+      selection,
+      airTargets,
+      basePlan,
+      meta,
     });
+  }
+
+  // Wave 2: Special Attack Touch variants (prioritize BB fleets on maps flagged as Special Touch)
+  if (initialCandidates.length < stage1Target) {
+    const touchEntries = mapMeta?.useCaseFlags.specialTouch
+      ? [...playableEntries].sort((a, b) => {
+          const aHasBb = a.selection.selected.some(
+            (s) =>
+              s.masterShip.type === 'BB' ||
+              s.masterShip.type === 'FBB' ||
+              s.masterShip.type === 'BBV',
+          );
+          const bHasBb = b.selection.selected.some(
+            (s) =>
+              s.masterShip.type === 'BB' ||
+              s.masterShip.type === 'FBB' ||
+              s.masterShip.type === 'BBV',
+          );
+          return Number(bHasBb) - Number(aHasBb);
+        })
+      : playableEntries;
+    for (const entry of touchEntries) {
+      if (initialCandidates.length >= stage1Target) break;
+      const touchPlan = createSpecialTouchVariantPlan(entry.basePlan, mapId, {
+        catalog: masterCatalog,
+        phase: constraints?.phase ?? entry.archetype.phase,
+      });
+      if (!touchPlan) continue;
+      const enrichedTouch = enrichPlan(touchPlan);
+      registerCandidate(enrichedTouch, entry.meta);
+    }
+  }
+
+  // Wave 3: Round-robin tactical diversity expansion (skipped in keep-equipped mode)
+  const hasSubNode = Object.values(mapDef.nodes).some((n) => n.kind === 'sub');
+  const mapHasAirNodes = Object.values(mapDef.nodes).some(
+    (n) => n.kind === 'air-raid' || n.kind === 'air-battle',
+  );
+
+  const trySwapReserveVariant = (
+    entry: PlayableEntry,
+    reserveIndex: number,
+    allowFlagshipSlot: boolean,
+    idTag: string,
+  ): FleetCandidatePlan | null => {
+    const reserve = entry.selection.reserves[reserveIndex];
+    if (!reserve) return null;
+    const baseShips = entry.selection.selected;
+    const reserveRootId = getBaseShipRootId(reserve.masterShip.id, masterCatalog);
+    const lastIdx = findLastMatchingSlotIndex(baseShips, reserve.masterShip.type);
+    const targetIdx =
+      lastIdx >= 0
+        ? lastIdx
+        : allowFlagshipSlot && baseShips[0]?.masterShip.type === reserve.masterShip.type
+          ? 0
+          : -1;
+    if (targetIdx < 0) return null;
+
+    const alreadyPresent = baseShips.some(
+      (s, idx) =>
+        idx !== targetIdx &&
+        (s.ownedShip.instanceId === reserve.ownedShip.instanceId ||
+          getBaseShipRootId(s.masterShip.id, masterCatalog) === reserveRootId),
+    );
+    if (alreadyPresent) return null;
+
+    const swapped = [...baseShips];
+    swapped[targetIdx] = {
+      ownedShip: reserve.ownedShip,
+      masterShip: reserve.masterShip,
+      role: swapped[targetIdx]!.role,
+    };
+    if (
+      activeQuest &&
+      !validateFleetAgainstQuest(
+        swapped.map((s) => s.masterShip),
+        activeQuest,
+        masterCatalog,
+        mapId,
+      ).ok
+    ) {
+      return null;
+    }
+
+    const plan = solveFleetEquipment({
+      mapId,
+      archetype: entry.archetype,
+      ships: swapped,
+      ownedEquipment: arsenal.equipment,
+      catalog: masterCatalog,
+      hqLevel: arsenal.hqLevel,
+      targetAirPower: entry.airTargets.asTarget,
+      constraints,
+    });
+    return enrichPlan({ ...plan, id: `${entry.basePlan.id}#${idTag}-${reserve.ownedShip.instanceId}` });
+  };
+
+  if (!keepEquipped && initialCandidates.length < stage1Target && playableEntries.length > 0) {
+    for (let round = 0; round <= 4 && initialCandidates.length < stage1Target; round += 1) {
+      let madeProgress = false;
+      for (const entry of playableEntries) {
+        if (initialCandidates.length >= stage1Target) break;
+        const baseShips = entry.selection.selected;
+        const hasCarrier = baseShips.some(
+          (s) =>
+            s.masterShip.type === 'CV' ||
+            s.masterShip.type === 'CVL' ||
+            s.masterShip.type === 'CVB',
+        );
+        let variant: FleetCandidatePlan | null = null;
+
+        if (round === 0) {
+          // Bomber-heavy AP-relaxed air variant on carrier fleets
+          if (hasCarrier && entry.airTargets.asTarget > 0) {
+            const relaxedTarget = Math.max(
+              entry.airTargets.apTarget,
+              Math.floor(entry.airTargets.asTarget * 0.78),
+            );
+            if (relaxedTarget !== entry.basePlan.targetAirPower) {
+              const solved = solveFleetEquipment({
+                mapId,
+                archetype: entry.archetype,
+                ships: baseShips,
+                ownedEquipment: arsenal.equipment,
+                catalog: masterCatalog,
+                hqLevel: arsenal.hqLevel,
+                targetAirPower: relaxedTarget,
+                constraints,
+              });
+              variant = enrichPlan({ ...solved, id: `${entry.basePlan.id}#init-air-bomber` });
+            }
+          }
+        } else if (round === 1) {
+          // Reserve ship swap #1 into last matching-class slot
+          variant = trySwapReserveVariant(entry, 0, false, 'init-swap1');
+        } else if (round === 2) {
+          // Tactical role toggle: AACI on air-threat -> hybrid OASW on sub-node -> night-CI on high-luck
+          const activePhase = constraints?.phase ?? entry.archetype.phase;
+          const isSubBoss =
+            mapId === '1-5' || mapId === '7-1' || (mapId === '7-2' && activePhase === 1);
+          const hasAirThreat = entry.airTargets.asTarget > 0 || mapHasAirNodes;
+
+          let toggleIdx = -1;
+          let altRole: ShipRole | null = null;
+          let tag = 'role';
+
+          if (hasAirThreat) {
+            toggleIdx = baseShips.findIndex(
+              (s) => isAaciSpecialist(s.masterShip) && (s.role === 'aaci' || s.role === 'shelling'),
+            );
+            if (toggleIdx >= 0) {
+              altRole = baseShips[toggleIdx]!.role === 'aaci' ? 'shelling' : 'aaci';
+              tag = `init-aaci-${altRole}`;
+            }
+          }
+          if (toggleIdx < 0 && hasSubNode && !isSubBoss) {
+            toggleIdx = baseShips.findIndex(
+              (s) =>
+                (s.masterShip.type === 'DD' || s.masterShip.type === 'CL') &&
+                (s.role === 'shelling' || s.role === 'oasw') &&
+                (s.masterShip.alwaysOASW === true || s.masterShip.asw + s.ownedShip.aswMod >= 75),
+            );
+            if (toggleIdx >= 0) {
+              altRole = baseShips[toggleIdx]!.role === 'oasw' ? 'shelling' : 'oasw';
+              tag = `init-asw-${altRole}`;
+            }
+          }
+          if (toggleIdx < 0) {
+            toggleIdx = baseShips.findIndex(
+              (s) =>
+                (s.masterShip.type === 'DD' ||
+                  s.masterShip.type === 'CL' ||
+                  s.masterShip.type === 'CA') &&
+                s.ownedShip.luck >= 35,
+            );
+            if (toggleIdx >= 0) {
+              altRole = baseShips[toggleIdx]!.role === 'night-ci' ? 'shelling' : 'night-ci';
+              tag = `init-role-${altRole}`;
+            }
+          }
+
+          if (toggleIdx >= 0 && altRole) {
+            const toggled = baseShips.map((s, idx) =>
+              idx === toggleIdx ? { ...s, role: altRole } : s,
+            );
+            const solved = solveFleetEquipment({
+              mapId,
+              archetype: entry.archetype,
+              ships: toggled,
+              ownedEquipment: arsenal.equipment,
+              catalog: masterCatalog,
+              hqLevel: arsenal.hqLevel,
+              targetAirPower: entry.airTargets.asTarget,
+              constraints,
+            });
+            variant = enrichPlan({ ...solved, id: `${entry.basePlan.id}#${tag}` });
+          }
+        } else if (round === 3) {
+          // Reserve ship swap #2 into last matching-class slot (or flagship if distinct)
+          variant = trySwapReserveVariant(entry, 1, true, 'init-swap2');
+        } else if (round === 4) {
+          // Fighter-heavy AS+ air variant on carrier fleets
+          if (hasCarrier && entry.airTargets.asPlusTarget > entry.airTargets.asTarget) {
+            const solved = solveFleetEquipment({
+              mapId,
+              archetype: entry.archetype,
+              ships: baseShips,
+              ownedEquipment: arsenal.equipment,
+              catalog: masterCatalog,
+              hqLevel: arsenal.hqLevel,
+              targetAirPower: entry.airTargets.asPlusTarget,
+              constraints,
+            });
+            variant = enrichPlan({ ...solved, id: `${entry.basePlan.id}#init-air-plus` });
+          }
+        }
+
+        if (variant && registerCandidate(variant, entry.meta)) {
+          madeProgress = true;
+        }
+      }
+      if (!madeProgress && round >= 4) break;
+    }
   }
 
   onProgress?.({
@@ -371,18 +693,9 @@ export async function optimizeFleetForMap(
     message: `Generated ${initialCandidates.length} ${keepEquipped ? 'user-equipped' : 'equipped'} candidate fleets for ${mapId}.`,
   });
 
-  const isQuestValid = (candidate: FleetCandidatePlan): boolean => {
-    if (!activeQuest) return true;
-    return validateFleetAgainstQuest(
-      candidate.ships.map((s) => s.masterShip),
-      activeQuest,
-      masterCatalog,
-      mapId,
-    ).ok;
-  };
-
   const generateCustomMutations = (candidate: FleetCandidatePlan): TournamentMutation[] => {
-    const meta = candidateMeta.get(candidate.id);
+    const meta =
+      candidateMeta.get(candidate.id) ?? candidateMeta.get(candidate.id.split('#')[0]!);
     if (!meta) return [];
 
     const mutations: TournamentMutation[] = [];
@@ -392,8 +705,13 @@ export async function optimizeFleetForMap(
       role: s.role,
     }));
 
-    const finalizeMutation = (plan: FleetCandidatePlan, idSuffix: string): FleetCandidatePlan =>
-      attachSortieSupportAndMeta(
+    const currentInstIds = new Set(baseShips.map((s) => s.ownedShip.instanceId));
+    const currentRootIds = new Set(
+      baseShips.map((s) => getBaseShipRootId(s.masterShip.id, masterCatalog)),
+    );
+
+    const finalizeMutation = (plan: FleetCandidatePlan, idSuffix: string): FleetCandidatePlan => {
+      const enriched = attachSortieSupportAndMeta(
         { ...plan, id: `${candidate.id}#${idSuffix}` },
         mapId,
         arsenal,
@@ -402,18 +720,40 @@ export async function optimizeFleetForMap(
         constraints,
         activeQuest,
       );
+      candidateMeta.set(enriched.id, meta);
+      return enriched;
+    };
 
-    // 1. Reserve ship swap (try swapping the first matching reserve into its class slot)
-    for (const reserve of meta.reserves.slice(0, 2)) {
-      const slotIdx = baseShips.findIndex(
-        (s) => s.masterShip.type === reserve.masterShip.type,
-      );
-      if (slotIdx >= 0) {
+    // 1. Up to 6 reserve ship swaps (last/weakest slot of matching class; slot 0 option for first 2)
+    const reservesToTry = meta.reserves.slice(0, 6);
+    for (let rIdx = 0; rIdx < reservesToTry.length; rIdx += 1) {
+      const reserve = reservesToTry[rIdx]!;
+      const reserveRootId = getBaseShipRootId(reserve.masterShip.id, masterCatalog);
+      if (
+        currentInstIds.has(reserve.ownedShip.instanceId) ||
+        currentRootIds.has(reserveRootId)
+      ) {
+        continue;
+      }
+
+      const lastSlotIdx = findLastMatchingSlotIndex(baseShips, reserve.masterShip.type);
+      if (lastSlotIdx < 0) continue;
+
+      const targetSlots = [lastSlotIdx];
+      if (
+        rIdx < 2 &&
+        lastSlotIdx !== 0 &&
+        baseShips[0]?.masterShip.type === reserve.masterShip.type
+      ) {
+        targetSlots.push(0);
+      }
+
+      for (const slotIdx of targetSlots) {
         const swapped = [...baseShips];
         swapped[slotIdx] = {
           ownedShip: reserve.ownedShip,
           masterShip: reserve.masterShip,
-          role: swapped[slotIdx].role,
+          role: swapped[slotIdx]!.role,
         };
         if (
           activeQuest &&
@@ -439,21 +779,50 @@ export async function optimizeFleetForMap(
         mutations.push({
           kind: 'ship-swap',
           description: `Swap slot ${slotIdx + 1} -> ${reserve.masterShip.name}`,
-          candidate: finalizeMutation(mutatedPlan, `swap-${reserve.ownedShip.instanceId}`),
+          candidate: finalizeMutation(
+            mutatedPlan,
+            slotIdx === 0 ? `swap0-${reserve.ownedShip.instanceId}` : `swap-${reserve.ownedShip.instanceId}`,
+          ),
         });
       }
+    }
+
+    // 2. Special Attack Touch variant mutation (reorder flagship/partners + boss formation)
+    const touchVariant = createSpecialTouchVariantPlan(candidate, mapId, {
+      catalog: masterCatalog,
+      phase: constraints?.phase ?? meta.archetype.phase,
+    });
+    if (touchVariant && isQuestValid(touchVariant)) {
+      const enrichedTouch = attachSortieSupportAndMeta(
+        touchVariant,
+        mapId,
+        arsenal,
+        masterCatalog,
+        enemyCatalog,
+        constraints,
+        activeQuest,
+      );
+      candidateMeta.set(enrichedTouch.id, meta);
+      mutations.push({
+        kind: 'ship-order',
+        description: `Enable Special Attack Touch order & formation`,
+        candidate: enrichedTouch,
+      });
     }
 
     if (keepEquipped) {
       return mutations;
     }
 
-    // 2. Fighter <-> Bomber tradeoff when carriers & enemy air power exist
+    // 3. Fighter <-> Bomber tradeoffs (both AP-relaxed bomber-heavy and AS+ fighter-heavy)
     const hasCarrier = baseShips.some(
       (s) => s.masterShip.type === 'CV' || s.masterShip.type === 'CVL' || s.masterShip.type === 'CVB',
     );
     if (hasCarrier && meta.airTargets.asTarget > 0) {
-      const relaxedTarget = Math.max(meta.airTargets.apTarget, Math.floor(meta.airTargets.asTarget * 0.75));
+      const relaxedTarget = Math.max(
+        meta.airTargets.apTarget,
+        Math.floor(meta.airTargets.asTarget * 0.75),
+      );
       if (relaxedTarget !== candidate.targetAirPower) {
         const bomberHeavy = solveFleetEquipment({
           mapId,
@@ -471,19 +840,43 @@ export async function optimizeFleetForMap(
           candidate: finalizeMutation(bomberHeavy, 'air-bomber'),
         });
       }
+
+      if (
+        meta.airTargets.asPlusTarget > meta.airTargets.asTarget &&
+        meta.airTargets.asPlusTarget !== candidate.targetAirPower
+      ) {
+        const fighterHeavy = solveFleetEquipment({
+          mapId,
+          archetype: meta.archetype,
+          ships: baseShips,
+          ownedEquipment: arsenal.equipment,
+          catalog: masterCatalog,
+          hqLevel: arsenal.hqLevel,
+          targetAirPower: meta.airTargets.asPlusTarget,
+          constraints,
+        });
+        mutations.push({
+          kind: 'gear-swap',
+          description: `Raise air target (${candidate.targetAirPower} -> ${meta.airTargets.asPlusTarget}) for AS+ buffer`,
+          candidate: finalizeMutation(fighterHeavy, 'air-plus'),
+        });
+      }
     }
 
-    // 3. DA <-> Night-CI toggle on highest-luck DD/CL/CA
-    const highLuckIdx = baseShips.findIndex(
-      (s) =>
-        (s.masterShip.type === 'DD' || s.masterShip.type === 'CL' || s.masterShip.type === 'CA') &&
-        s.ownedShip.luck >= 35,
-    );
-    if (highLuckIdx >= 0) {
-      const altRole: ShipRole = baseShips[highLuckIdx].role === 'night-ci' ? 'shelling' : 'night-ci';
-      const toggled = baseShips.map((s, idx) =>
-        idx === highLuckIdx ? { ...s, role: altRole } : s,
-      );
+    // 4. Up to 2 DA <-> Night-CI toggles on highest-luck DD/CL/CA
+    const highLuckCandidates = baseShips
+      .map((s, idx) => ({ s, idx }))
+      .filter(
+        ({ s }) =>
+          (s.masterShip.type === 'DD' || s.masterShip.type === 'CL' || s.masterShip.type === 'CA') &&
+          s.ownedShip.luck >= 35,
+      )
+      .sort((a, b) => b.s.ownedShip.luck - a.s.ownedShip.luck)
+      .slice(0, 2);
+
+    for (const { s, idx } of highLuckCandidates) {
+      const altRole: ShipRole = s.role === 'night-ci' ? 'shelling' : 'night-ci';
+      const toggled = baseShips.map((ship, i) => (i === idx ? { ...ship, role: altRole } : ship));
       const toggledPlan = solveFleetEquipment({
         mapId,
         archetype: meta.archetype,
@@ -496,28 +889,28 @@ export async function optimizeFleetForMap(
       });
       mutations.push({
         kind: 'gear-swap',
-        description: `Switch ${baseShips[highLuckIdx].masterShip.name} to ${altRole}`,
-        candidate: finalizeMutation(toggledPlan, `role-${altRole}`),
+        description: `Switch ${s.masterShip.name} to ${altRole}`,
+        candidate: finalizeMutation(toggledPlan, `role${idx}-${altRole}`),
       });
     }
 
-    // 4. Hybrid-OASW toggle on pre-boss sub-node maps (not sub-boss maps)
-    const mapDef = getMapRouting(mapId);
+    // 5. Up to 2 hybrid-OASW toggles on pre-boss sub-node maps (not sub-boss maps)
     const activePhase = constraints?.phase ?? meta.archetype.phase;
     const isSubBoss = mapId === '1-5' || mapId === '7-1' || (mapId === '7-2' && activePhase === 1);
-    const hasSubNode = Object.values(mapDef.nodes).some((n) => n.kind === 'sub');
     if (hasSubNode && !isSubBoss) {
-      const aswIdx = baseShips.findIndex(
-        (s) =>
-          (s.masterShip.type === 'DD' || s.masterShip.type === 'CL') &&
-          (s.role === 'shelling' || s.role === 'oasw') &&
-          (s.masterShip.alwaysOASW === true || s.masterShip.asw + s.ownedShip.aswMod >= 75),
-      );
-      if (aswIdx >= 0) {
-        const altRole: ShipRole = baseShips[aswIdx].role === 'oasw' ? 'shelling' : 'oasw';
-        const toggled = baseShips.map((s, idx) =>
-          idx === aswIdx ? { ...s, role: altRole } : s,
-        );
+      const aswIndices = baseShips
+        .map((s, idx) => ({ s, idx }))
+        .filter(
+          ({ s }) =>
+            (s.masterShip.type === 'DD' || s.masterShip.type === 'CL') &&
+            (s.role === 'shelling' || s.role === 'oasw') &&
+            (s.masterShip.alwaysOASW === true || s.masterShip.asw + s.ownedShip.aswMod >= 75),
+        )
+        .slice(0, 2);
+
+      for (const { s, idx } of aswIndices) {
+        const altRole: ShipRole = s.role === 'oasw' ? 'shelling' : 'oasw';
+        const toggled = baseShips.map((ship, i) => (i === idx ? { ...ship, role: altRole } : ship));
         const toggledPlan = solveFleetEquipment({
           mapId,
           archetype: meta.archetype,
@@ -530,26 +923,22 @@ export async function optimizeFleetForMap(
         });
         mutations.push({
           kind: 'gear-swap',
-          description: `Toggle hybrid ASW on ${baseShips[aswIdx].masterShip.name} -> ${altRole}`,
-          candidate: finalizeMutation(toggledPlan, `asw-${altRole}`),
+          description: `Toggle hybrid ASW on ${s.masterShip.name} -> ${altRole}`,
+          candidate: finalizeMutation(toggledPlan, `asw${idx}-${altRole}`),
         });
       }
     }
 
-    // 5. AACI toggle on air-threat maps for Akizuki/Fletcher/Atlanta/Maya K2
-    const hasAirThreat =
-      meta.airTargets.asTarget > 0 ||
-      Object.values(mapDef.nodes).some((n) => n.kind === 'air-raid' || n.kind === 'air-battle');
+    // 6. AACI specialist toggle on air-threat maps for Akizuki/Fletcher/Atlanta/Maya K2
+    const hasAirThreat = meta.airTargets.asTarget > 0 || mapHasAirNodes;
     if (hasAirThreat) {
-      const aaciIdx = baseShips.findIndex((s) => {
-        const sc = s.masterShip.sclass;
-        const isSpec = sc === 54 || sc === 91 || sc === 99 || s.masterShip.id === 428;
-        return isSpec && (s.role === 'aaci' || s.role === 'shelling');
-      });
+      const aaciIdx = baseShips.findIndex(
+        (s) => isAaciSpecialist(s.masterShip) && (s.role === 'aaci' || s.role === 'shelling'),
+      );
       if (aaciIdx >= 0) {
-        const altRole: ShipRole = baseShips[aaciIdx].role === 'aaci' ? 'shelling' : 'aaci';
-        const toggled = baseShips.map((s, idx) =>
-          idx === aaciIdx ? { ...s, role: altRole } : s,
+        const altRole: ShipRole = baseShips[aaciIdx]!.role === 'aaci' ? 'shelling' : 'aaci';
+        const toggled = baseShips.map((ship, i) =>
+          i === aaciIdx ? { ...ship, role: altRole } : ship,
         );
         const toggledPlan = solveFleetEquipment({
           mapId,
@@ -563,7 +952,7 @@ export async function optimizeFleetForMap(
         });
         mutations.push({
           kind: 'gear-swap',
-          description: `Toggle AACI on ${baseShips[aaciIdx].masterShip.name} -> ${altRole}`,
+          description: `Toggle AACI on ${baseShips[aaciIdx]!.masterShip.name} -> ${altRole}`,
           candidate: finalizeMutation(toggledPlan, `aaci-${altRole}`),
         });
       }

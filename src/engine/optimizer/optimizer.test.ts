@@ -815,4 +815,160 @@ describe('runTwoStageTournament', () => {
     expect(result.bestSRank!.simulation.bossSRankRate).toBeGreaterThanOrEqual(0);
     expect(result.totalSimRuns).toBeGreaterThanOrEqual(35); // 2*10 + 1*10 + 1*15 = 45 (or 35 if 0 mutations)
   }, 30000);
+
+  it('performs 2-round greedy hill-climbing when Round 1 improves a seed', async () => {
+    const base = makeCandidate('hc-seed', {
+      mapId: '2-4',
+      ships: [
+        makeEquippedShip({ instanceId: 1, masterId: 144, name: 'Yuudachi', type: 'DD', role: 'night-ci', hp: 31 }),
+        makeEquippedShip({ instanceId: 2, masterId: 11, name: 'Fubuki', type: 'DD', role: 'shelling', hp: 24 }),
+      ],
+      nodeFormations: { A: 1, Boss: 1 },
+    });
+
+    const simRunner: SimRunner = async (config) => {
+      const id = config.nodes[0]?.label ?? '';
+      const sRank = id.endsWith('#r1#r2') ? 0.96 : id.endsWith('#r1') ? 0.85 : 0.7;
+      return makeSimSummary({
+        runs: config.runs,
+        bossSRankRate: sRank,
+        bossClearRate: sRank,
+        avgFuel: 100,
+        avgAmmo: 100,
+        avgBauxite: 0,
+        avgBuckets: 0.5,
+      });
+    };
+
+    const generateCustomMutations = (candidate: FleetCandidatePlan): TournamentMutation[] => {
+      if (candidate.id === 'hc-seed') {
+        const tweaked = makeEquippedShip({
+          instanceId: 1,
+          masterId: 144,
+          name: 'Yuudachi',
+          type: 'DD',
+          role: 'night-ci',
+          hp: 31,
+          slots: [{ instanceId: 801, masterId: 2, stars: 6, ace: 0, locked: true }, null, null],
+        });
+        return [
+          {
+            kind: 'gear-swap',
+            description: 'Round 1 upgrade',
+            candidate: {
+              ...candidate,
+              id: 'hc-seed#r1',
+              ships: [tweaked, candidate.ships[1]!],
+            },
+          },
+        ];
+      }
+      if (candidate.id === 'hc-seed#r1') {
+        const tweaked2 = makeEquippedShip({
+          instanceId: 1,
+          masterId: 144,
+          name: 'Yuudachi',
+          type: 'DD',
+          role: 'night-ci',
+          hp: 31,
+          slots: [
+            { instanceId: 801, masterId: 2, stars: 10, ace: 0, locked: true },
+            { instanceId: 802, masterId: 2, stars: 10, ace: 0, locked: true },
+            null,
+          ],
+        });
+        return [
+          {
+            kind: 'gear-swap',
+            description: 'Round 2 upgrade',
+            candidate: {
+              ...candidate,
+              id: 'hc-seed#r1#r2',
+              ships: [tweaked2, candidate.ships[1]!],
+            },
+          },
+        ];
+      }
+      return [];
+    };
+
+    const result = await runTwoStageTournament({
+      mapId: '2-4',
+      initialCandidates: [base],
+      buildSortieConfig: (candidate, runs) => ({
+        runs,
+        fleetF: {
+          formation: 1,
+          ships: candidate.ships.map((s) => ({
+            masterId: s.masterShip.id,
+            level: s.ownedShip.level,
+            equips: [],
+          })),
+        },
+        nodes: [{ label: candidate.id, fleetE: { formation: 1, ships: [{ masterId: 1501 }] } }],
+      }),
+      simRunner,
+      generateCustomMutations,
+      budget: {
+        stage1Candidates: 2,
+        stage1Runs: 20,
+        stage2TopN: 1,
+        stage2Runs: 40,
+        maxLocalSwaps: 8,
+      },
+    });
+
+    expect(result.bestSRank?.candidate.id).toBe('hc-seed#r1#r2');
+    expect(result.bestSRank?.simulation.bossSRankRate).toBe(0.96);
+  });
+
+  it('expands Stage 1 beyond base curated archetypes via tactical diversity variants', async () => {
+    const { createMasterCatalog } = await import('../../data/masterData');
+    const { createEnemyCompsCatalog } = await import('../../data/enemyComps');
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { optimizeFleetForMap } = await import('./index');
+
+    const fsModuleId = 'node:fs/promises';
+    const fs = (await import(/* @vite-ignore */ fsModuleId)) as {
+      readFile: (path: URL, encoding: 'utf8') => Promise<string>;
+    };
+    const [shipsRaw, equipRaw, enemyRaw] = await Promise.all([
+      fs.readFile(new URL('../../../public/vendor/master-ships.json', import.meta.url), 'utf8'),
+      fs.readFile(new URL('../../../public/vendor/master-equipment.json', import.meta.url), 'utf8'),
+      fs.readFile(new URL('../../../public/vendor/master-enemy-comps.json', import.meta.url), 'utf8'),
+    ]);
+    const masterCatalog = createMasterCatalog(JSON.parse(shipsRaw), JSON.parse(equipRaw));
+    const enemyCatalog = createEnemyCompsCatalog(JSON.parse(enemyRaw));
+    const arsenal = createDemoArsenal();
+
+    const screenedIds: string[] = [];
+    const result = await optimizeFleetForMap({
+      mapId: '4-5',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: async (cfg) => {
+        screenedIds.push(cfg.nodes.map((n) => n.label).join('>'));
+        return makeSimSummary({
+          runs: cfg.runs,
+          bossSRankRate: 0.75,
+          bossClearRate: 0.85,
+          avgFuel: 180,
+          avgAmmo: 200,
+          avgBauxite: 40,
+          avgBuckets: 1.0,
+        });
+      },
+      budget: {
+        stage1Candidates: 16,
+        stage1Runs: 10,
+        stage2TopN: 2,
+        stage2Runs: 20,
+        maxLocalSwaps: 0,
+      },
+    });
+
+    expect(result.candidatesEvaluated).toBeGreaterThan(8);
+    expect(screenedIds.length).toBe(result.candidatesEvaluated + 2);
+  });
 });

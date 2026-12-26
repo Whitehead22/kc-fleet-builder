@@ -8,6 +8,7 @@ import type { OwnedEquipment, OwnedShip } from '../../types/domain';
 import {
   assertUniqueEquipment,
   canShipEquipItem,
+  createSpecialTouchVariantPlan,
   evaluateEquippedFleet,
   hasDuplicateEquipment,
   solveFleetEquipment,
@@ -1816,6 +1817,234 @@ describe('Phase 8 — Smart Equipment Rules & Real Catalog Verification', () => 
     expect(violations.some((v) => v.includes('Midget Sub'))).toBe(true);
     expect(violations.some((v) => v.toLowerCase().includes('radar') && v.includes('plane slot'))).toBe(true);
     expect(violations.filter((v) => v.includes('Yuubari Kai 2 Toku')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('proactively equips anti-installation gear (WG42, Amphib Tank, Anti-Install DLC, Type 3 Shell) on 4-5 and 6-4', async () => {
+    const catalog = await loadRealMasterCatalog();
+    const mogamiK2T = reqShip(catalog, 506); // CAV
+    const yuubariK2T = reqShip(catalog, 623); // CL (5 slots)
+    const murasameK2 = reqShip(catalog, 498); // DD (DLC-capable)
+    const shigureK3 = reqShip(catalog, 961); // DD
+
+    const pool: OwnedEquipment[] = [
+      makeOwnedEquip(3001, 50, 6),  // 20.3cm No.3
+      makeOwnedEquip(3002, 50, 6),
+      makeOwnedEquip(3003, 139, 6), // 15.2cm Kai
+      makeOwnedEquip(3004, 139, 6),
+      makeOwnedEquip(3005, 2, 6),   // 12.7cm Twin
+      makeOwnedEquip(3006, 2, 6),
+      makeOwnedEquip(3007, 2, 6),
+      makeOwnedEquip(3008, 2, 6),
+      makeOwnedEquip(3009, 35, 0),  // Type 3 Shell
+      makeOwnedEquip(3010, 126, 0), // WG42
+      makeOwnedEquip(3011, 167, 0), // Type 2 Amphibious Tank
+      makeOwnedEquip(3012, 166, 0), // Daihatsu (Type 89)
+      makeOwnedEquip(3013, 25, 0),  // Type 0 Recon
+      makeOwnedEquip(3014, 41, 0),  // Midget Sub
+    ];
+
+    const ships: SolveFleetShipInput[] = [
+      { ownedShip: makeOwnedShip(1, mogamiK2T.id), masterShip: mogamiK2T, role: 'shelling' },
+      { ownedShip: makeOwnedShip(2, yuubariK2T.id), masterShip: yuubariK2T, role: 'shelling' },
+      { ownedShip: makeOwnedShip(3, murasameK2.id), masterShip: murasameK2, role: 'shelling' },
+      { ownedShip: makeOwnedShip(4, shigureK3.id), masterShip: shigureK3, role: 'shelling' },
+    ];
+
+    for (const mapId of ['4-5', '6-4'] as const) {
+      const plan = solveFleetEquipment({
+        mapId,
+        archetype: {
+          id: `anti-install-${mapId}`,
+          mapId,
+          label: 'Anti-Install Test',
+          shipTypes: ['CAV', 'CL', 'DD', 'DD'],
+          source: 'curated',
+        },
+        ships,
+        ownedEquipment: pool,
+        catalog,
+        hqLevel: 120,
+        targetAirPower: 0,
+      });
+
+      const equippedMasterIds = new Set(
+        plan.ships.flatMap((s) =>
+          [...s.slots, s.exSlot].filter((e): e is OwnedEquipment => e !== null).map((e) => e.masterId),
+        ),
+      );
+      expect(equippedMasterIds.has(35), `${mapId} should equip Type 3 Shell`).toBe(true);
+      expect(
+        equippedMasterIds.has(126) || equippedMasterIds.has(167) || equippedMasterIds.has(166),
+        `${mapId} should equip WG42 / Amphib Tank / Type 89 Daihatsu`,
+      ).toBe(true);
+      expect(validateEquipmentSetupRules(plan, catalog)).toEqual([]);
+    }
+  });
+
+  it('equips Midget Sub on 4/5-slot CLs (Yuubari K2T, Yahagi K2B) even on 7-1 sub-boss map', async () => {
+    const catalog = await loadRealMasterCatalog();
+    const yuubariK2T = reqShip(catalog, 623);
+    const yahagiK2B = reqShip(catalog, 668);
+
+    const pool: OwnedEquipment[] = [
+      makeOwnedEquip(3101, 41), // Midget Sub
+      makeOwnedEquip(3102, 41), // Midget Sub
+      makeOwnedEquip(3103, 47), // Sonar
+      makeOwnedEquip(3104, 47),
+      makeOwnedEquip(3105, 45), // DCP
+      makeOwnedEquip(3106, 45),
+      makeOwnedEquip(3107, 226), // DC
+      makeOwnedEquip(3108, 226),
+      makeOwnedEquip(3109, 139), // 15.2cm
+      makeOwnedEquip(3110, 139),
+    ];
+
+    const plan = solveFleetEquipment({
+      mapId: '7-1',
+      archetype: {
+        id: '7-1-cl-midget',
+        mapId: '7-1',
+        label: '7-1 CL Midget Sub',
+        shipTypes: ['CL', 'CL'],
+        preferredRoles: ['oasw', 'oasw'],
+        source: 'curated',
+      },
+      ships: [
+        { ownedShip: makeOwnedShip(1, yuubariK2T.id, { level: 99, aswMod: 4 }), masterShip: yuubariK2T, role: 'oasw' },
+        { ownedShip: makeOwnedShip(2, yahagiK2B.id, { level: 99, aswMod: 4 }), masterShip: yahagiK2B, role: 'oasw' },
+      ],
+      ownedEquipment: pool,
+      catalog,
+      hqLevel: 120,
+      targetAirPower: 0,
+    });
+
+    for (const s of plan.ships) {
+      expect(
+        s.slots.some((e) => e?.masterId === 41),
+        `${s.masterShip.name} should equip Midget Sub on 7-1`,
+      ).toBe(true);
+    }
+    expect(validateEquipmentSetupRules(plan, catalog)).toEqual([]);
+  });
+
+  it('proactively equips 1x Star Shell fleet-wide on night-battle-focus map 5-3', async () => {
+    const catalog = await loadRealMasterCatalog();
+    const yahagiK2B = reqShip(catalog, 668);
+    const shigureK3 = reqShip(catalog, 961);
+    const mogamiK2T = reqShip(catalog, 506);
+
+    const pool: OwnedEquipment[] = [
+      makeOwnedEquip(3201, 101), // Star Shell #1
+      makeOwnedEquip(3202, 101), // Star Shell #2 (should only equip 1 fleet-wide)
+      makeOwnedEquip(3203, 50),
+      makeOwnedEquip(3204, 50),
+      makeOwnedEquip(3205, 139),
+      makeOwnedEquip(3206, 139),
+      makeOwnedEquip(3207, 2),
+      makeOwnedEquip(3208, 2),
+      makeOwnedEquip(3209, 25),
+      makeOwnedEquip(3210, 41),
+    ];
+
+    const plan = solveFleetEquipment({
+      mapId: '5-3',
+      archetype: {
+        id: '5-3-night',
+        mapId: '5-3',
+        label: '5-3 Night Battle',
+        shipTypes: ['CAV', 'CL', 'DD'],
+        source: 'curated',
+      },
+      ships: [
+        { ownedShip: makeOwnedShip(1, mogamiK2T.id), masterShip: mogamiK2T, role: 'shelling' },
+        { ownedShip: makeOwnedShip(2, yahagiK2B.id), masterShip: yahagiK2B, role: 'shelling' },
+        { ownedShip: makeOwnedShip(3, shigureK3.id), masterShip: shigureK3, role: 'shelling' },
+      ],
+      ownedEquipment: pool,
+      catalog,
+      hqLevel: 120,
+      targetAirPower: 0,
+    });
+
+    const starShellCount = plan.ships.reduce(
+      (sum, s) => sum + [...s.slots, s.exSlot].filter((e) => e?.masterId === 101).length,
+      0,
+    );
+    expect(starShellCount).toBe(1);
+    expect(validateEquipmentSetupRules(plan, catalog)).toEqual([]);
+  });
+
+  it('createSpecialTouchVariantPlan reorders Yamato+Musashi (Echelon 4) and Nelson (Double Line 2) and skips already-configured plans', async () => {
+    const catalog = await loadRealMasterCatalog();
+    const yamatoK2 = reqShip(catalog, 911);
+    const musashiK2 = reqShip(catalog, 546);
+    const nelsonKai = reqShip(catalog, 576);
+    const mogamiK2T = reqShip(catalog, 506);
+    const yahagiK2B = reqShip(catalog, 668);
+    const shigureK3 = reqShip(catalog, 961);
+    const murasameK2 = reqShip(catalog, 498);
+
+    const yamatoBase = solveFleetEquipment({
+      mapId: '5-5',
+      archetype: {
+        id: '5-5-yamato-test',
+        mapId: '5-5',
+        label: '5-5 Yamato Touch Test',
+        shipTypes: ['DD', 'BB', 'FBB', 'CAV', 'CL', 'DD'],
+        source: 'curated',
+      },
+      ships: [
+        { ownedShip: makeOwnedShip(1, shigureK3.id), masterShip: shigureK3, role: 'shelling' },
+        { ownedShip: makeOwnedShip(2, musashiK2.id), masterShip: musashiK2, role: 'shelling' },
+        { ownedShip: makeOwnedShip(3, yamatoK2.id), masterShip: yamatoK2, role: 'shelling' },
+        { ownedShip: makeOwnedShip(4, mogamiK2T.id), masterShip: mogamiK2T, role: 'shelling' },
+        { ownedShip: makeOwnedShip(5, yahagiK2B.id), masterShip: yahagiK2B, role: 'shelling' },
+        { ownedShip: makeOwnedShip(6, murasameK2.id), masterShip: murasameK2, role: 'shelling' },
+      ],
+      ownedEquipment: [],
+      catalog,
+      hqLevel: 120,
+      targetAirPower: 0,
+    });
+
+    const yamatoTouch = createSpecialTouchVariantPlan(yamatoBase, '5-5', { catalog });
+    expect(yamatoTouch).not.toBeNull();
+    expect(yamatoTouch!.ships[0]!.masterShip.id).toBe(911); // Yamato K2 flagship
+    expect(yamatoTouch!.ships[1]!.masterShip.id).toBe(546); // Musashi K2 slot 2
+    expect(yamatoTouch!.nodeFormations.S).toBe(4); // Echelon at 5-5 boss S
+    // Applying again when already configured returns null
+    expect(createSpecialTouchVariantPlan(yamatoTouch!, '5-5', { catalog })).toBeNull();
+
+    const nelsonBase = solveFleetEquipment({
+      mapId: '6-5',
+      archetype: {
+        id: '6-5-nelson-test',
+        mapId: '6-5',
+        label: '6-5 Nelson Touch Test',
+        shipTypes: ['DD', 'CAV', 'BB', 'CL', 'DD', 'DD'],
+        source: 'curated',
+      },
+      ships: [
+        { ownedShip: makeOwnedShip(10, shigureK3.id), masterShip: shigureK3, role: 'shelling' },
+        { ownedShip: makeOwnedShip(11, mogamiK2T.id), masterShip: mogamiK2T, role: 'shelling' },
+        { ownedShip: makeOwnedShip(12, nelsonKai.id), masterShip: nelsonKai, role: 'shelling' },
+        { ownedShip: makeOwnedShip(13, yahagiK2B.id), masterShip: yahagiK2B, role: 'shelling' },
+        { ownedShip: makeOwnedShip(14, murasameK2.id), masterShip: murasameK2, role: 'shelling' },
+        { ownedShip: makeOwnedShip(15, 498), masterShip: murasameK2, role: 'shelling' },
+      ],
+      ownedEquipment: [],
+      catalog,
+      hqLevel: 120,
+      targetAirPower: 0,
+    });
+
+    const nelsonTouch = createSpecialTouchVariantPlan(nelsonBase, '6-5', { catalog });
+    expect(nelsonTouch).not.toBeNull();
+    expect(nelsonTouch!.ships[0]!.masterShip.id).toBe(576); // Nelson Kai flagship
+    expect(['CV', 'CVL', 'CVB', 'SS', 'SSV']).not.toContain(nelsonTouch!.ships[2]!.masterShip.type);
+    expect(['CV', 'CVL', 'CVB', 'SS', 'SSV']).not.toContain(nelsonTouch!.ships[4]!.masterShip.type);
+    expect(nelsonTouch!.nodeFormations.M).toBe(2); // Double Line at 6-5 boss M
   });
 });
 

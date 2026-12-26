@@ -14,6 +14,11 @@
  *   5. Filler slots & Reinforcement Expansions (strict caps, no duplicate radars/midget subs)
  */
 
+import {
+  detectSpecialTouchSetup,
+  getMapMetaProfile,
+  isAntiInstallationMap,
+} from '../../data/kcnavMeta';
 import type { MasterDataCatalog, MasterEquipment, MasterShip } from '../../data/masterData';
 import type { MapId, OwnedEquipment, OwnedShip, ShipSpeed } from '../../types/domain';
 import {
@@ -73,6 +78,7 @@ const EQ_TYPE = {
   STAR_SHELL: 33,
   AVIATION_PERSONNEL: 35,
   AAFD: 36,
+  GROUND_ROCKET: 37,
   MAIN_GUN_XL: 38,
   SKILLED_LOOKOUT: 39,
   LARGE_SONAR: 40,
@@ -118,11 +124,20 @@ const DEPTH_CHARGE_SHIPS = new Set(['DD', 'DE', 'CL', 'CLT', 'CT', 'AV', 'AO', '
 const AUTOGYRO_SHIPS = new Set(['CVL', 'BBV', 'CAV', 'AV', 'LHA', 'AO']);
 const DRUM_SHIPS = new Set(['DD', 'CL', 'CAV', 'AV', 'LHA', 'AO']);
 const LANDING_CRAFT_SHIPS = new Set(['DD', 'CL', 'CAV', 'BBV', 'AV', 'LHA', 'AO', 'SS', 'SSV']);
+const GROUND_ROCKET_SHIPS = new Set([
+  'DD', 'CL', 'CLT', 'CT', 'CA', 'CAV', 'BBV', 'AV', 'LHA', 'AO', 'SS', 'SSV',
+]);
 const BULGE_M_SHIPS = new Set(['CA', 'CAV', 'CL', 'CVL', 'AV', 'AR', 'AS', 'LHA']);
 const BULGE_L_SHIPS = new Set(['BB', 'FBB', 'BBV', 'CV', 'CVB']);
 const TYPE3_SHELL_SHIPS = new Set(['BB', 'FBB', 'BBV', 'CA', 'CAV']);
 const SEARCHLIGHT_S_SHIPS = new Set(['DD', 'CL', 'CA', 'CAV', 'BB', 'FBB', 'BBV', 'AV']);
 const STAR_SHELL_SHIPS = new Set(['DD', 'CL', 'CLT', 'CT', 'CA', 'CAV', 'BB', 'FBB', 'BBV', 'AV']);
+
+/** Authentic DLC/Amphibious-Tank capable DD/CL IDs used for proactive anti-install loadout selection. */
+const DLC_PROACTIVE_DD_CL_IDS = new Set([
+  961, 656, 1035, 1040, 464, 470, 147, 463, 468, 199, 490, 489, 568, 434, 435,
+  418, 548, 951, 623, 488, 668, 662, 200, 478, 487,
+]);
 
 const SPF_CAPABLE_TYPES = new Set(['BBV', 'CAV', 'AV', 'SSV']);
 const SPF_CAPABLE_SHIP_IDS = new Set([541, 573, 546, 911, 916, 488, 547, 652, 668, 496, 361]);
@@ -162,7 +177,6 @@ const ATLANTA_DP_ID = 362;
 const GFCS_MK37_ID = 307;
 const FLETCHER_PREFERRED_HA_IDS = new Set([308, 313, 284]);
 
-const INSTALLATION_MAPS = new Set<MapId>(['4-5', '6-4', '7-5']);
 const LEGACY_PURE_DC_IDS = new Set([226, 227, 378, 439, 488]);
 
 const AIRCRAFT_EQUIP_TYPES = new Set<number>([
@@ -239,6 +253,56 @@ function canEquipEx8cmHa(masterShip: MasterShip): boolean {
     masterShip.sclass === 41 ||
     EX_8CM_HA_SHIP_IDS.has(masterShip.id) ||
     EX_8CM_HA_SHIP_TYPES.has(stype)
+  );
+}
+
+function isAntiInstallationLandingCraft(equip: MasterEquipment): boolean {
+  if (equip.type !== EQ_TYPE.LANDING_CRAFT) return false;
+  if (equip.id === 68 || equip.id === 193) return false;
+  const n = equip.name.toLowerCase();
+  return (
+    equip.id === 166 ||
+    equip.id === 230 ||
+    equip.id === 355 ||
+    equip.id === 408 ||
+    equip.id === 409 ||
+    equip.id === 436 ||
+    n.includes('tank') ||
+    n.includes('t89') ||
+    n.includes('11th') ||
+    n.includes('m4a1') ||
+    n.includes('panzer') ||
+    n.includes('armored') ||
+    n.includes('armed')
+  );
+}
+
+function isAntiInstallationWeapon(equip: MasterEquipment): boolean {
+  return (
+    isAntiInstallationLandingCraft(equip) ||
+    equip.type === EQ_TYPE.LANDING_TANK ||
+    equip.type === EQ_TYPE.GROUND_ROCKET
+  );
+}
+
+function canProactivelyEquipAntiInstallDlc(masterShip: MasterShip): boolean {
+  const stype = normalizeShipType(masterShip.type);
+  if (stype === 'AV' || stype === 'LHA' || stype === 'AO' || stype === 'CAV' || stype === 'SSV') {
+    return true;
+  }
+  return DLC_PROACTIVE_DD_CL_IDS.has(masterShip.id);
+}
+
+function isAntiGroundDiveBomber(equip: MasterEquipment): boolean {
+  if (equip.type !== EQ_TYPE.DIVE_BOMBER && equip.type !== EQ_TYPE.JET_BOMBER) return false;
+  const n = equip.name.toLowerCase();
+  return (
+    n.includes('suisei') ||
+    n.includes('f4u-1d') ||
+    n.includes('fm-2') ||
+    n.includes('ju 87c') ||
+    n.includes('au-1') ||
+    n.includes('type 3 cluster')
   );
 }
 
@@ -555,6 +619,8 @@ export function canShipEquipItem(
     case EQ_TYPE.LANDING_CRAFT:
     case EQ_TYPE.LANDING_TANK:
       return LANDING_CRAFT_SHIPS.has(stype);
+    case EQ_TYPE.GROUND_ROCKET:
+      return GROUND_ROCKET_SHIPS.has(stype);
     case EQ_TYPE.ENGINE:
     case EQ_TYPE.REPAIR:
     case EQ_TYPE.RATION:
@@ -1825,7 +1891,11 @@ function equipMidgetSubIfCapable(
   const stype = normalizeShipType(ship.masterShip.type);
   if (SUB_TYPES.has(stype)) return;
   if (!canEquipMidgetSub(ship.masterShip)) return;
-  if (isSubBossMap(mapId, phase) && ship.role === 'oasw') return;
+  const allowClMidgetOnSubBoss =
+    getMapMetaProfile(mapId)?.useCaseFlags.allowClMidgetSubOnSubBoss === true &&
+    stype === 'CL' &&
+    ship.masterShip.slotCount >= 4;
+  if (isSubBossMap(mapId, phase) && ship.role === 'oasw' && !allowClMidgetOnSubBoss) return;
 
   if (getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.MIDGET_SUB)) {
     return;
@@ -1852,6 +1922,7 @@ function fillCarrierOffensiveSlots(
   ship: MutableShipState,
   pool: UniqueEquipmentPool,
   states: readonly MutableShipState[],
+  preferAntiGround = false,
 ): void {
   const openPlaneSlots = getOpenMainSlotIndices(ship, 'largest').filter(
     (idx) => getSlotSize(ship, idx) > 0,
@@ -1885,7 +1956,12 @@ function fillCarrierOffensiveSlots(
       (e) =>
         (e.master.type === EQ_TYPE.DIVE_BOMBER || e.master.type === EQ_TYPE.JET_BOMBER) &&
         canEquipInMainSlot(ship, slotIdx, e.master),
-      (e) => e.master.diveBomb * 10 + e.master.aa * 2 + e.owned.ace * 3 + e.owned.stars,
+      (e) =>
+        (preferAntiGround && isAntiGroundDiveBomber(e.master) ? 30 : 0) +
+        e.master.diveBomb * 10 +
+        e.master.aa * 2 +
+        e.owned.ace * 3 +
+        e.owned.stars,
     );
     if (db) {
       equipInSlot(pool, ship, slotIdx, db.owned.instanceId);
@@ -1950,6 +2026,7 @@ function fillCarrierOffensiveSlots(
             e.master.type === EQ_TYPE.JET_BOMBER) &&
           canEquipInMainSlot(ship, slotIdx, e.master),
         (e) =>
+          (preferAntiGround && isAntiGroundDiveBomber(e.master) ? 30 : 0) +
           Math.max(e.master.tp, e.master.diveBomb) * 10 +
           e.master.acc * 2 +
           e.owned.ace * 3 +
@@ -1988,9 +2065,11 @@ function fillSurfaceCoreSlots(
   pool: UniqueEquipmentPool,
   mapId: MapId,
   states: readonly MutableShipState[],
+  phase?: number,
 ): void {
   const stype = normalizeShipType(ship.masterShip.type);
-  const isInstallationMap = INSTALLATION_MAPS.has(mapId);
+  const antiInstallTier = isAntiInstallationMap(mapId, phase);
+  const isPrimaryInstall = antiInstallTier === 'primary';
 
   // Submarines: pure Torpedoes
   if (SUB_TYPES.has(stype)) {
@@ -2122,6 +2201,25 @@ function fillSurfaceCoreSlots(
     mainGunCount += 1;
   }
 
+  // BB / FBB / BBV / CA / CAV: Type 3 Shell on primary installation maps (before Recon so 4-slot CAV w/ midget sub gets Type 3)
+  if (isPrimaryInstall && (BB_TYPES.has(stype) || CA_TYPES.has(stype))) {
+    if (!getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.TYPE3_SHELL)) {
+      const openSlots = getOpenMainSlotIndices(ship, 'last');
+      const t3 = pool.findBest(
+        (e) =>
+          e.master.type === EQ_TYPE.TYPE3_SHELL &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+        (e) => e.master.aa * 5 + e.master.fp * 3 + e.owned.stars,
+      );
+      if (t3) {
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, t3.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, t3.owned.instanceId);
+        }
+      }
+    }
+  }
+
   // Artillery Spotting Recon Seaplane (prefer 1 Night Scout per fleet on CL/CA)
   if (BB_TYPES.has(stype) || CA_TYPES.has(stype) || stype === 'CL' || stype === 'CT' || stype === 'AV') {
     const hasRecon = getAllEquippedEntries(ship).some(
@@ -2179,21 +2277,61 @@ function fillSurfaceCoreSlots(
     }
   }
 
-  // BB / FBB / BBV / CA / CAV: Type 3 Shell on installation maps
-  if (isInstallationMap && (BB_TYPES.has(stype) || CA_TYPES.has(stype))) {
-    if (!getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.TYPE3_SHELL)) {
-      const openSlots = getOpenMainSlotIndices(ship, 'last');
-      const t3 = pool.findBest(
-        (e) =>
-          e.master.type === EQ_TYPE.TYPE3_SHELL &&
-          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
-        (e) => e.master.aa * 5 + e.master.fp * 3 + e.owned.stars,
+  // Primary anti-installation maps (4-5, 6-4, 7-5 P2/P3): proactively equip 1x Amphib Tank / Anti-Install DLC / WG42
+  if (
+    isPrimaryInstall &&
+    (ship.role === 'shelling' || ship.role === 'transport') &&
+    !getAllEquippedEntries(ship).some((e) => isAntiInstallationWeapon(e.master))
+  ) {
+    const openSlots = getOpenMainSlotIndices(ship, 'last');
+    if (openSlots.length > 0) {
+      const allowDlcProactive = canProactivelyEquipAntiInstallDlc(ship.masterShip);
+      const aiWeapon = pool.findBest(
+        (e) => {
+          if (e.master.type === EQ_TYPE.GROUND_ROCKET) {
+            return openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master));
+          }
+          if (
+            allowDlcProactive &&
+            (e.master.type === EQ_TYPE.LANDING_TANK || isAntiInstallationLandingCraft(e.master))
+          ) {
+            return openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master));
+          }
+          return false;
+        },
+        (e) => {
+          if (e.master.type === EQ_TYPE.LANDING_TANK) return 100 + e.owned.stars * 2;
+          if (isAntiInstallationLandingCraft(e.master)) return 85 + e.owned.stars * 2;
+          return 70 + e.master.fp * 2 + e.owned.stars;
+        },
       );
-      if (t3) {
-        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, t3.master));
+      if (aiWeapon) {
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, aiWeapon.master));
         if (slotIdx !== undefined) {
-          equipInSlot(pool, ship, slotIdx, t3.owned.instanceId);
+          equipInSlot(pool, ship, slotIdx, aiWeapon.owned.instanceId);
         }
+      }
+    }
+  }
+
+  // Night-battle focus maps (5-3, 5-4, 5-5, 6-5, 7-2 P2): proactively place 1x Star Shell fleet-wide
+  if (
+    getMapMetaProfile(mapId)?.useCaseFlags.nightBattleFocus === true &&
+    ship.role === 'shelling' &&
+    countFleetStarShells(states) === 0 &&
+    (stype === 'DD' || stype === 'CL' || CA_TYPES.has(stype))
+  ) {
+    const openSlots = getOpenMainSlotIndices(ship, 'last');
+    const starShell = pool.findBest(
+      (e) =>
+        e.master.type === EQ_TYPE.STAR_SHELL &&
+        openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+      (e) => e.master.los + e.owned.stars,
+    );
+    if (starShell) {
+      const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, starShell.master));
+      if (slotIdx !== undefined) {
+        equipInSlot(pool, ship, slotIdx, starShell.owned.instanceId);
       }
     }
   }
@@ -2227,6 +2365,18 @@ function runPass3CombatRolesAndLoadouts(
 ): void {
   const subBoss = isSubBossMap(mapId, phase);
   const airThreat = hasAirThreatOnMap(mapId, targetAirPower);
+  const preferAntiGround = isAntiInstallationMap(mapId, phase) === 'primary';
+  const allowClMidgetFirst =
+    getMapMetaProfile(mapId)?.useCaseFlags.allowClMidgetSubOnSubBoss === true;
+
+  // 3a-pre. On maps like 7-1, reserve Midget Sub on 4/5-slot CLs before OASW consumes restricted slots (e.g. Yuubari K2T slot 4 excludes type 22)
+  if (allowClMidgetFirst) {
+    for (const ship of states) {
+      if (normalizeShipType(ship.masterShip.type) === 'CL' && ship.masterShip.slotCount >= 4) {
+        equipMidgetSubIfCapable(ship, pool, mapId, phase);
+      }
+    }
+  }
 
   // 3a. OASW (full trio on sub-boss maps/DE, hybrid 1-sonar on surface maps)
   for (const ship of states) {
@@ -2255,7 +2405,8 @@ function runPass3CombatRolesAndLoadouts(
     }
   }
 
-  // 3c. Midget Submarines on every capable non-sub ship (unless full-ASW role on sub-boss map)
+  // 3c. Midget Submarines on every capable non-sub ship (unless full-ASW role on sub-boss map,
+  //     or 4/5-slot CL on allowClMidgetSubOnSubBoss maps like 7-1)
   for (const ship of states) {
     equipMidgetSubIfCapable(ship, pool, mapId, phase);
   }
@@ -2273,9 +2424,9 @@ function runPass3CombatRolesAndLoadouts(
   for (const ship of ordered) {
     const stype = normalizeShipType(ship.masterShip.type);
     if (CARRIER_TYPES.has(stype)) {
-      fillCarrierOffensiveSlots(ship, pool, states);
+      fillCarrierOffensiveSlots(ship, pool, states, preferAntiGround);
     } else {
-      fillSurfaceCoreSlots(ship, pool, mapId, states);
+      fillSurfaceCoreSlots(ship, pool, mapId, states, phase);
     }
   }
 }
@@ -2781,8 +2932,11 @@ function runPass5FillerAndExSlots(
   states: MutableShipState[],
   pool: UniqueEquipmentPool,
   mapId: MapId,
+  phase?: number,
 ): void {
-  const isInstallationMap = INSTALLATION_MAPS.has(mapId);
+  const antiInstallTier = isAntiInstallationMap(mapId, phase);
+  const isInstallationMap = antiInstallTier !== false;
+  const isPrimaryInstall = antiInstallTier === 'primary';
   const subMap = hasSubNodesOnMap(mapId);
 
   // Fill unlocked exSlots first in specialist priority order so carriers claim
@@ -2841,6 +2995,11 @@ function runPass5FillerAndExSlots(
       const fleetStarShells = countFleetStarShells(states);
       const fleetSearchlights = countFleetSearchlights(states);
       const isNightCi = ship.role === 'night-ci';
+      const canFillAntiInstall = (e: PoolEntry): boolean =>
+        isInstallationMap &&
+        (e.master.type === EQ_TYPE.GROUND_ROCKET ||
+          ((e.master.type === EQ_TYPE.LANDING_TANK || isAntiInstallationLandingCraft(e.master)) &&
+            canProactivelyEquipAntiInstallDlc(ship.masterShip)));
 
       const filler = pool.findBest(
         (e) => {
@@ -2863,6 +3022,7 @@ function runPass5FillerAndExSlots(
             e.master.type === EQ_TYPE.SKILLED_LOOKOUT ||
             e.master.type === EQ_TYPE.TORPEDO ||
             e.master.type === EQ_TYPE.TYPE3_SHELL ||
+            canFillAntiInstall(e) ||
             isSonar(e.master) ||
             isDepthCharge(e.master) ||
             e.master.type === EQ_TYPE.AA_GUN ||
@@ -2890,7 +3050,10 @@ function runPass5FillerAndExSlots(
             bonus += 42;
           }
           if (e.master.type === EQ_TYPE.TYPE3_SHELL && isInstallationMap) {
-            bonus += 55;
+            bonus += isPrimaryInstall ? 55 : 40;
+          }
+          if (isAntiInstallationWeapon(e.master) && isInstallationMap) {
+            bonus += isPrimaryInstall ? 52 : 34;
           }
           if (e.master.type === EQ_TYPE.SEAPLANE_BOMBER && (stype === 'CAV' || stype === 'BBV')) {
             bonus += 35;
@@ -3101,7 +3264,7 @@ export function solveFleetEquipment(params: SolveFleetEquipmentParams): FleetCan
   runPass2AirPower(states, pool, targetAirPower, notes);
   runPass3CombatRolesAndLoadouts(states, pool, mapId, targetAirPower, phase);
   runPass4LosMargin(states, pool, archetype, hqLevel, notes);
-  runPass5FillerAndExSlots(states, pool, mapId);
+  runPass5FillerAndExSlots(states, pool, mapId, phase);
 
   return finalizeFleetCandidatePlan({
     mapId,
@@ -3340,3 +3503,137 @@ export function validateEquipmentSetupRules(
 
   return violations;
 }
+
+/**
+ * Generates a Battleship Special Attack ("Touch") variant of a fleet candidate
+ * plan by reordering the Touch flagship and partner(s) into authentic slots and
+ * setting boss node formations to Echelon (4) or Double Line (2).
+ *
+ * Returns `null` if the fleet does not qualify for Touch, is already configured
+ * identically, or if reordering significantly degrades boss routing probability.
+ */
+export function createSpecialTouchVariantPlan(
+  plan: FleetCandidatePlan,
+  mapId: MapId,
+  options?: { readonly catalog?: MasterDataCatalog; readonly phase?: number },
+): FleetCandidatePlan | null {
+  const touch = detectSpecialTouchSetup(plan.ships.map((s) => s.masterShip));
+  if (!touch) return null;
+
+  const n = plan.ships.length;
+  const reserved = new Set<number>([touch.flagshipIndex, ...touch.partnerIndices]);
+  const reordered: (EquippedShipPlan | null)[] = Array.from({ length: n }, () => null);
+  reordered[0] = plan.ships[touch.flagshipIndex] ?? null;
+
+  if (touch.kind === 'nelson') {
+    if (n < 5) return null;
+    reordered[2] = plan.ships[touch.partnerIndices[0]!] ?? null;
+    reordered[4] = plan.ships[touch.partnerIndices[1]!] ?? null;
+  } else if (touch.kind === 'colorado') {
+    if (n < 3) return null;
+    reordered[1] = plan.ships[touch.partnerIndices[0]!] ?? null;
+    reordered[2] = plan.ships[touch.partnerIndices[1]!] ?? null;
+  } else {
+    if (n < 2) return null;
+    reordered[1] = plan.ships[touch.partnerIndices[0]!] ?? null;
+  }
+
+  const remaining = plan.ships.filter((_, idx) => !reserved.has(idx));
+  let remCursor = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (reordered[i] === null) {
+      reordered[i] = remaining[remCursor++] ?? null;
+    }
+  }
+  const orderedShips = reordered.filter((s): s is EquippedShipPlan => s !== null);
+  if (orderedShips.length !== n) return null;
+
+  const nodeFormations: Record<string, SimFormation> = { ...plan.nodeFormations };
+  const mapDef = ALL_MAP_ROUTING[mapId];
+  const bossNodeIds = new Set<string>();
+  if (mapDef) {
+    for (const [nodeId, node] of Object.entries(mapDef.nodes)) {
+      if (node.kind === 'boss') bossNodeIds.add(nodeId);
+    }
+  }
+  for (const route of plan.routing.routes) {
+    if (route.reachedBoss && route.path.length > 0) {
+      bossNodeIds.add(route.path[route.path.length - 1]!);
+    }
+  }
+  for (const bossId of bossNodeIds) {
+    nodeFormations[bossId] = touch.bossFormation;
+  }
+
+  const sameOrder = orderedShips.every(
+    (s, idx) => s.ownedShip.instanceId === plan.ships[idx]?.ownedShip.instanceId,
+  );
+  const sameFormations = [...bossNodeIds].every(
+    (id) => plan.nodeFormations[id] === touch.bossFormation,
+  );
+  if (sameOrder && sameFormations) return null;
+
+  const catalog = options?.catalog;
+  const routingShips: FleetShipRoutingInfo[] = orderedShips.map((ship, idx) => {
+    let drums = 0;
+    let daihatsu = 0;
+    let hasRadar = false;
+    let hasSurfaceRadarFlag = false;
+    let hasSeaplane = false;
+
+    if (catalog) {
+      for (const item of [...ship.slots, ship.exSlot]) {
+        if (!item) continue;
+        const master = catalog.equipmentById.get(item.masterId);
+        if (!master) continue;
+        if (master.type === EQ_TYPE.DRUM) drums += 1;
+        if (master.type === EQ_TYPE.LANDING_CRAFT || master.type === EQ_TYPE.LANDING_TANK) {
+          daihatsu += 1;
+        }
+        if (isAnyRadar(master)) hasRadar = true;
+        if (isSurfaceRadar(master)) hasSurfaceRadarFlag = true;
+        if (master.type === EQ_TYPE.SEAPLANE_BOMBER || master.type === EQ_TYPE.SEAPLANE_FIGHTER) {
+          hasSeaplane = true;
+        }
+      }
+    }
+
+    return {
+      masterId: ship.masterShip.id,
+      shipType: ship.masterShip.type,
+      speed: ship.effectiveSpeed,
+      isFlagship: idx === 0,
+      drums,
+      daihatsu,
+      hasRadar,
+      hasSurfaceRadar: hasSurfaceRadarFlag,
+      hasSeaplane,
+      isFast: ship.effectiveSpeed >= 10,
+    };
+  });
+
+  const nextRouting = catalog
+    ? evaluateMapRoute(mapId, {
+        ships: routingShips,
+        losByCn: plan.losByCn,
+        phase: options?.phase,
+      })
+    : plan.routing;
+
+  if (nextRouting.bossReachProbability < plan.routing.bossReachProbability - 0.05) {
+    return null;
+  }
+
+  const touchNote = `Special Attack Touch setup (${touch.label}).`;
+  const nextNotes = plan.notes.includes(touchNote) ? plan.notes : [...plan.notes, touchNote];
+
+  return {
+    ...plan,
+    id: `${plan.id}#touch-${touch.kind}`,
+    ships: orderedShips,
+    routing: nextRouting,
+    nodeFormations,
+    notes: nextNotes,
+  };
+}
+

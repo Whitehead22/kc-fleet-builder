@@ -1,5 +1,6 @@
+import { getMapShipMetaBonus } from '../../data/kcnavMeta';
 import type { MasterDataCatalog, MasterShip } from '../../data/masterData';
-import type { OwnedShip, PlayerArsenal } from '../../types/domain';
+import type { MapId, OwnedShip, PlayerArsenal } from '../../types/domain';
 import { interpolateShipStat } from '../calculators';
 import type { FleetArchetype, OptimizerConstraints, ShipRole } from './types';
 
@@ -28,7 +29,7 @@ const MIDGET_SUB_BONUS_IDS = new Set<number>([
   200, 488, 750, 623, 657, 668, 751, 506, 507, 753, 581, 690, 586, 348, 106, 107,
 ]);
 
-const RESERVES_PER_GROUP = 3;
+const RESERVES_PER_GROUP = 5;
 
 /**
  * Walks the `prevId` remodel chain (with cycle protection) to find the
@@ -97,6 +98,16 @@ export function filterAvailableShips(
  * aircraft slots, luck, Reinforcement Expansion unlock, OASW flags, and speed.
  */
 export function scoreShipForRole(
+  owned: OwnedShip,
+  master: MasterShip,
+  role: ShipRole,
+  mapId?: MapId,
+): number {
+  const base = scoreShipForRoleBase(owned, master, role);
+  return mapId ? base + getMapShipMetaBonus(mapId, master.id) : base;
+}
+
+function scoreShipForRoleBase(
   owned: OwnedShip,
   master: MasterShip,
   role: ShipRole,
@@ -334,6 +345,7 @@ export function selectShipsForArchetype(
         candidate.ownedShip,
         candidate.masterShip,
         role,
+        archetype.mapId,
       );
 
       if (
@@ -402,7 +414,7 @@ export function selectShipsForArchetype(
       })
       .map((candidate) => ({
         candidate,
-        score: scoreShipForRole(candidate.ownedShip, candidate.masterShip, role),
+        score: scoreShipForRole(candidate.ownedShip, candidate.masterShip, role, archetype.mapId),
       }))
       .sort(
         (a, b) =>

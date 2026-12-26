@@ -42,6 +42,7 @@ export interface MasterShip {
   readonly canOASW?: boolean;
   readonly hasBuiltInFD?: boolean;
   readonly canZuiunCI?: boolean;
+  readonly attackSpecial?: number;
   readonly excludeEquip?: Readonly<Record<string, readonly number[]>>;
   readonly onlyEquip?: Readonly<Record<string, readonly number[]>>;
 }
