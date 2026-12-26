@@ -18,6 +18,7 @@ export type FleetCardProps = {
   highlightTitle?: string;
   onCopyDeckBuilder: (candidate: FleetCandidatePlan) => void;
   onCopySimulator: (candidate: FleetCandidatePlan) => void;
+  onDownloadImage?: (verified: VerifiedFleetCandidate, highlightTitle?: string) => void;
 };
 
 const PARETO_TAG_META: Record<
@@ -137,9 +138,12 @@ export function FleetCard({
   highlightTitle,
   onCopyDeckBuilder,
   onCopySimulator,
+  onDownloadImage,
 }: FleetCardProps) {
   const { candidate, simulation, paretoTags } = verified;
-  const [copiedTarget, setCopiedTarget] = useState<'deckbuilder' | 'simulator' | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<'deckbuilder' | 'simulator' | 'image' | null>(
+    null,
+  );
   const [showTransfers, setShowTransfers] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -151,11 +155,13 @@ export function FleetCard({
     };
   }, []);
 
-  const triggerCopy = (target: 'deckbuilder' | 'simulator') => {
+  const triggerCopy = (target: 'deckbuilder' | 'simulator' | 'image') => {
     if (target === 'deckbuilder') {
       onCopyDeckBuilder(candidate);
-    } else {
+    } else if (target === 'simulator') {
       onCopySimulator(candidate);
+    } else if (onDownloadImage) {
+      onDownloadImage(verified, highlightTitle);
     }
     setCopiedTarget(target);
     if (timerRef.current !== null) {
@@ -952,6 +958,28 @@ export function FleetCard({
         >
           {copiedTarget === 'simulator' ? 'Copied!' : 'Copy Simulator JSON'}
         </button>
+        {onDownloadImage && (
+          <button
+            type="button"
+            onClick={() => triggerCopy('image')}
+            title="Download fleet card PNG with full Simulator JSON & DeckBuilder JSON embedded in PNG metadata"
+            style={{
+              flex: 1,
+              minWidth: '165px',
+              padding: '0.52rem 0.8rem',
+              borderRadius: '8px',
+              border: '1px solid #0284c7',
+              background:
+                copiedTarget === 'image' ? '#065f46' : 'rgba(2, 132, 199, 0.16)',
+              color: copiedTarget === 'image' ? '#a7f3d0' : '#bae6fd',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {copiedTarget === 'image' ? 'PNG Downloaded!' : 'Download PNG (Sim JSON)'}
+          </button>
+        )}
       </footer>
     </article>
   );

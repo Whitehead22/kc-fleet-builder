@@ -1,6 +1,10 @@
 import type { MasterDataCatalog, MasterShip } from '../../data/masterData';
 import type { MapId } from '../../types/domain';
-import { getBaseShipRootId, scoreShipForRole } from '../optimizer/shipScorer';
+import {
+  getBaseShipRootId,
+  resolveIncludedShips,
+  scoreShipForRole,
+} from '../optimizer/shipScorer';
 import type {
   ArchetypeShipSelection,
   AvailableShip,
@@ -1698,8 +1702,13 @@ export function selectShipsForQuestArchetype(
     ? new Set(preset.flagshipGroup.baseShipIds)
     : null;
 
+  const includedPool = resolveIncludedShips(availableShips, catalog, constraints);
+  const isRosterPoolMode = includedPool.length > fleetSize;
+  const isMustIncludeMode = includedPool.length > 0 && includedPool.length <= fleetSize;
+  const effectiveAvailableShips = isRosterPoolMode ? includedPool : availableShips;
+
   const rootIdByInstance = new Map<number, number>();
-  for (const entry of availableShips) {
+  for (const entry of effectiveAvailableShips) {
     rootIdByInstance.set(
       entry.ownedShip.instanceId,
       getBaseShipRootId(entry.masterShip.id, catalog),
@@ -1782,7 +1791,7 @@ export function selectShipsForQuestArchetype(
     let bestExactType = false;
     let bestScore = -Infinity;
 
-    for (const candidate of availableShips) {
+    for (const candidate of effectiveAvailableShips) {
       if (!canFillSlot(candidate, 0)) {
         continue;
       }
@@ -1854,7 +1863,7 @@ export function selectShipsForQuestArchetype(
         score: number;
       } | null = null;
 
-      for (const candidate of availableShips) {
+      for (const candidate of effectiveAvailableShips) {
         const instId = candidate.ownedShip.instanceId;
         const rootId = rootIdByInstance.get(instId)!;
         if (!groupRoots.has(rootId) || matchedGroupRoots.has(rootId)) {
@@ -1924,6 +1933,48 @@ export function selectShipsForQuestArchetype(
     }
   }
 
+  // Step 2.5: Place any remaining must-include ships (when 0 < includedPool.length <= fleetSize).
+  if (isMustIncludeMode) {
+    for (const reqShip of includedPool) {
+      const reqInstId = reqShip.ownedShip.instanceId;
+      const reqRootId = rootIdByInstance.get(reqInstId);
+      if (usedInstanceIds.has(reqInstId) || (reqRootId !== undefined && usedRootIds.has(reqRootId))) {
+        continue;
+      }
+
+      let bestSlotIdx = -1;
+      let bestSlotScore = -Infinity;
+      for (let slotIdx = 0; slotIdx < fleetSize; slotIdx += 1) {
+        if (selectedSlots[slotIdx] !== null) continue;
+        if (!canFillSlot(reqShip, slotIdx)) continue;
+        const score = scoreShipForRole(
+          reqShip.ownedShip,
+          reqShip.masterShip,
+          getRoleForSlot(slotIdx),
+          archetype.mapId,
+        );
+        if (score > bestSlotScore) {
+          bestSlotScore = score;
+          bestSlotIdx = slotIdx;
+        }
+      }
+
+      if (bestSlotIdx < 0) {
+        return null;
+      }
+
+      usedInstanceIds.add(reqInstId);
+      if (reqRootId !== undefined) {
+        usedRootIds.add(reqRootId);
+      }
+      selectedSlots[bestSlotIdx] = {
+        ownedShip: reqShip.ownedShip,
+        masterShip: reqShip.masterShip,
+        role: getRoleForSlot(bestSlotIdx),
+      };
+    }
+  }
+
   // Step 3: Fill remaining generic slots by scoreShipForRole.
   for (let slotIdx = 1; slotIdx < fleetSize; slotIdx += 1) {
     if (selectedSlots[slotIdx] !== null) {
@@ -1934,7 +1985,7 @@ export function selectShipsForQuestArchetype(
     let bestCandidate: AvailableShip | null = null;
     let bestScore = -Infinity;
 
-    for (const candidate of availableShips) {
+    for (const candidate of effectiveAvailableShips) {
       if (!canFillSlot(candidate, slotIdx)) {
         continue;
       }
@@ -2003,7 +2054,7 @@ export function selectShipsForQuestArchetype(
     }
     seenGroups.add(groupKey);
 
-    const eligible = availableShips
+    const eligible = effectiveAvailableShips
       .filter((candidate) => {
         const instanceId = candidate.ownedShip.instanceId;
         const rootId = rootIdByInstance.get(instanceId)!;

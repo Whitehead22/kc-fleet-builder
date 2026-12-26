@@ -6,8 +6,11 @@ import type { OwnedShip, PlayerArsenal } from '../types/domain';
 export type RosterExclusionPanelProps = {
   arsenal: PlayerArsenal;
   catalog: MasterDataCatalog | null;
+  includedIds: readonly number[];
   excludedIds: readonly number[];
+  onToggleInclude: (instanceId: number) => void;
   onToggleExclude: (instanceId: number) => void;
+  onClearIncluded: () => void;
   onClearExclusions: () => void;
 };
 
@@ -55,14 +58,19 @@ function compareShipTypes(a: string, b: string): number {
 export function RosterExclusionPanel({
   arsenal,
   catalog,
+  includedIds,
   excludedIds,
+  onToggleInclude,
   onToggleExclude,
+  onClearIncluded,
   onClearExclusions,
 }: RosterExclusionPanelProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'included' | 'excluded'>('all');
 
+  const includedSet = useMemo(() => new Set(includedIds), [includedIds]);
   const excludedSet = useMemo(() => new Set(excludedIds), [excludedIds]);
 
   const resolvedShips = useMemo<ResolvedRosterShip[]>(() => {
@@ -103,6 +111,12 @@ export function RosterExclusionPanel({
   const filteredShips = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return resolvedShips.filter((entry) => {
+      if (statusFilter === 'included' && !includedSet.has(entry.ship.instanceId)) {
+        return false;
+      }
+      if (statusFilter === 'excluded' && !excludedSet.has(entry.ship.instanceId)) {
+        return false;
+      }
       if (activeType !== 'ALL' && entry.type !== activeType) {
         return false;
       }
@@ -115,7 +129,7 @@ export function RosterExclusionPanel({
         entry.type.toLowerCase().includes(query)
       );
     });
-  }, [resolvedShips, activeType, searchQuery]);
+  }, [resolvedShips, statusFilter, includedSet, excludedSet, activeType, searchQuery]);
 
   return (
     <section
@@ -124,13 +138,27 @@ export function RosterExclusionPanel({
     >
       <div className="panel-header">
         <div className="panel-title-group">
-          <h2 id="roster-exclusion-heading">Roster Exclusions &amp; Ship Locks</h2>
+          <h2 id="roster-exclusion-heading">Roster Selection (Include / Exclude)</h2>
+          {includedIds.length > 0 && (
+            <span className="badge badge-included" aria-live="polite">
+              {includedIds.length} included ({includedIds.length <= 6 ? 'must-include' : 'roster pool'})
+            </span>
+          )}
           <span className="badge" aria-live="polite">
             {excludedIds.length} excluded
           </span>
         </div>
 
         <div className="panel-actions">
+          {includedIds.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onClearIncluded}
+            >
+              Clear Included
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
@@ -151,6 +179,24 @@ export function RosterExclusionPanel({
         </div>
       </div>
 
+      {includedIds.length > 0 && (
+        <div className="roster-include-hint" role="note">
+          {includedIds.length <= 6 ? (
+            <>
+              <strong>Must-Include Mode ({includedIds.length} ship{includedIds.length === 1 ? '' : 's'}):</strong>{' '}
+              Every included ship is required in the fleet; remaining slots are filled from your
+              non-excluded roster. (On smaller maps where included count exceeds fleet size, the
+              fleet is picked exclusively from your included ships.)
+            </>
+          ) : (
+            <>
+              <strong>Roster-Pool Mode ({includedIds.length} ships):</strong>{' '}
+              Fleets will be constructed exclusively from your included ship pool.
+            </>
+          )}
+        </div>
+      )}
+
       {isExpanded && (
         <div id="roster-exclusion-body" className="roster-exclusion-body">
           <div className="roster-controls">
@@ -164,6 +210,33 @@ export function RosterExclusionPanel({
               />
             </label>
 
+            <div className="pill-list" role="group" aria-label="Filter by selection status">
+              <button
+                type="button"
+                className={`pill pill-filter${statusFilter === 'all' ? ' pill-active' : ''}`}
+                aria-pressed={statusFilter === 'all'}
+                onClick={() => setStatusFilter('all')}
+              >
+                All ({resolvedShips.length})
+              </button>
+              <button
+                type="button"
+                className={`pill pill-filter${statusFilter === 'included' ? ' pill-active' : ''}`}
+                aria-pressed={statusFilter === 'included'}
+                onClick={() => setStatusFilter('included')}
+              >
+                Included ({includedIds.length})
+              </button>
+              <button
+                type="button"
+                className={`pill pill-filter${statusFilter === 'excluded' ? ' pill-active' : ''}`}
+                aria-pressed={statusFilter === 'excluded'}
+                onClick={() => setStatusFilter('excluded')}
+              >
+                Excluded ({excludedIds.length})
+              </button>
+            </div>
+
             <div className="pill-list" role="group" aria-label="Filter by ship type">
               <button
                 type="button"
@@ -171,7 +244,7 @@ export function RosterExclusionPanel({
                 aria-pressed={activeType === 'ALL'}
                 onClick={() => setSelectedType('ALL')}
               >
-                All ({resolvedShips.length})
+                All Types ({resolvedShips.length})
               </button>
               {typeCounts.map(([type, count]) => (
                 <button
@@ -194,19 +267,20 @@ export function RosterExclusionPanel({
           ) : (
             <div className="roster-grid">
               {filteredShips.map(({ ship, name, type }) => {
+                const isIncluded = includedSet.has(ship.instanceId);
                 const isExcluded = excludedSet.has(ship.instanceId);
                 return (
-                  <label
+                  <div
                     key={ship.instanceId}
-                    className={`roster-item${isExcluded ? ' roster-item-excluded' : ''}`}
+                    className={`roster-item${
+                      isIncluded
+                        ? ' roster-item-included'
+                        : isExcluded
+                          ? ' roster-item-excluded'
+                          : ''
+                    }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={isExcluded}
-                      aria-label={`Exclude ${name}`}
-                      onChange={() => onToggleExclude(ship.instanceId)}
-                    />
-                    <span className="roster-item-info">
+                    <div className="roster-item-info">
                       <span className="roster-item-name">{name}</span>
                       <span className="roster-item-meta">
                         <span className="pill pill-type">{type}</span>
@@ -214,12 +288,31 @@ export function RosterExclusionPanel({
                         {ship.sallyArea !== undefined && (
                           <span className="pill pill-lock">Tag {ship.sallyArea}</span>
                         )}
-                        {isExcluded && (
-                          <span className="roster-item-status">Excluded</span>
-                        )}
                       </span>
-                    </span>
-                  </label>
+                    </div>
+                    <div className="roster-item-actions" role="group" aria-label={`${name} selection`}>
+                      <button
+                        type="button"
+                        className={`roster-toggle-btn roster-toggle-include${isIncluded ? ' active' : ''}`}
+                        aria-pressed={isIncluded}
+                        aria-label={`Include ${name}`}
+                        title="Require ship in fleet (or restrict to included pool when > fleet size)"
+                        onClick={() => onToggleInclude(ship.instanceId)}
+                      >
+                        +Inc
+                      </button>
+                      <button
+                        type="button"
+                        className={`roster-toggle-btn roster-toggle-exclude${isExcluded ? ' active' : ''}`}
+                        aria-pressed={isExcluded}
+                        aria-label={`Exclude ${name}`}
+                        title="Exclude ship from optimizer consideration"
+                        onClick={() => onToggleExclude(ship.instanceId)}
+                      >
+                        −Exc
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>

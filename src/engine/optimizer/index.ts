@@ -32,6 +32,7 @@ import {
 import {
   filterAvailableShips,
   getBaseShipRootId,
+  resolveIncludedShips,
   selectShipsForArchetype,
 } from './shipScorer';
 import type { TournamentMutation } from './tournament';
@@ -94,13 +95,18 @@ function planSignature(candidate: FleetCandidatePlan): string {
 }
 
 function findLastMatchingSlotIndex(
-  ships: readonly { readonly masterShip: { readonly type: string } }[],
+  ships: readonly {
+    readonly ownedShip: { readonly instanceId: number };
+    readonly masterShip: { readonly type: string };
+  }[],
   shipType: string,
+  lockedInstanceIds?: ReadonlySet<number>,
 ): number {
   for (let i = ships.length - 1; i >= 0; i -= 1) {
-    if (ships[i]!.masterShip.type === shipType) {
-      return i;
-    }
+    const entry = ships[i]!;
+    if (entry.masterShip.type !== shipType) continue;
+    if (lockedInstanceIds?.has(entry.ownedShip.instanceId)) continue;
+    return i;
   }
   return -1;
 }
@@ -387,6 +393,11 @@ export async function optimizeFleetForMap(
   const candidateMeta = new Map<string, CandidateMetaEntry>();
   const playableEntries: PlayableEntry[] = [];
 
+  const includedPool = resolveIncludedShips(availableShips, masterCatalog, constraints);
+  const includedInstanceSet = new Set<number>(
+    includedPool.map((entry) => entry.ownedShip.instanceId),
+  );
+
   const isQuestValid = (candidate: FleetCandidatePlan): boolean => {
     if (!activeQuest) return true;
     return validateFleetAgainstQuest(
@@ -397,9 +408,24 @@ export async function optimizeFleetForMap(
     ).ok;
   };
 
+  const isIncludeValid = (candidate: FleetCandidatePlan): boolean => {
+    if (includedInstanceSet.size === 0) return true;
+    if (includedInstanceSet.size <= candidate.ships.length) {
+      const fleetIds = new Set(candidate.ships.map((s) => s.ownedShip.instanceId));
+      for (const reqId of includedInstanceSet) {
+        if (!fleetIds.has(reqId)) return false;
+      }
+      return true;
+    }
+    return candidate.ships.every((s) => includedInstanceSet.has(s.ownedShip.instanceId));
+  };
+
+  const isCandidateValid = (candidate: FleetCandidatePlan): boolean =>
+    isQuestValid(candidate) && isIncludeValid(candidate);
+
   const registerCandidate = (plan: FleetCandidatePlan, meta: CandidateMetaEntry): boolean => {
     if (initialCandidates.length >= stage1Target) return false;
-    if (!isQuestValid(plan)) return false;
+    if (!isCandidateValid(plan)) return false;
     const sig = planSignature(plan);
     if (seenInitialSigs.has(sig)) return false;
     seenInitialSigs.add(sig);
@@ -509,12 +535,21 @@ export async function optimizeFleetForMap(
     const reserve = entry.selection.reserves[reserveIndex];
     if (!reserve) return null;
     const baseShips = entry.selection.selected;
+    const isMustInclude =
+      includedInstanceSet.size > 0 && includedInstanceSet.size <= baseShips.length;
+    const isRosterPool = includedInstanceSet.size > baseShips.length;
+    if (isRosterPool && !includedInstanceSet.has(reserve.ownedShip.instanceId)) {
+      return null;
+    }
+    const lockedIds = isMustInclude ? includedInstanceSet : undefined;
     const reserveRootId = getBaseShipRootId(reserve.masterShip.id, masterCatalog);
-    const lastIdx = findLastMatchingSlotIndex(baseShips, reserve.masterShip.type);
+    const lastIdx = findLastMatchingSlotIndex(baseShips, reserve.masterShip.type, lockedIds);
     const targetIdx =
       lastIdx >= 0
         ? lastIdx
-        : allowFlagshipSlot && baseShips[0]?.masterShip.type === reserve.masterShip.type
+        : allowFlagshipSlot &&
+            baseShips[0]?.masterShip.type === reserve.masterShip.type &&
+            !lockedIds?.has(baseShips[0]!.ownedShip.instanceId)
           ? 0
           : -1;
     if (targetIdx < 0) return null;
@@ -724,10 +759,17 @@ export async function optimizeFleetForMap(
       return enriched;
     };
 
-    // 1. Up to 6 reserve ship swaps (last/weakest slot of matching class; slot 0 option for first 2)
+    // 1. Up to 6 reserve ship swaps (last/weakest unlocked slot of matching class; slot 0 option for first 2)
+    const isMustInclude =
+      includedInstanceSet.size > 0 && includedInstanceSet.size <= baseShips.length;
+    const isRosterPool = includedInstanceSet.size > baseShips.length;
+    const lockedIds = isMustInclude ? includedInstanceSet : undefined;
     const reservesToTry = meta.reserves.slice(0, 6);
     for (let rIdx = 0; rIdx < reservesToTry.length; rIdx += 1) {
       const reserve = reservesToTry[rIdx]!;
+      if (isRosterPool && !includedInstanceSet.has(reserve.ownedShip.instanceId)) {
+        continue;
+      }
       const reserveRootId = getBaseShipRootId(reserve.masterShip.id, masterCatalog);
       if (
         currentInstIds.has(reserve.ownedShip.instanceId) ||
@@ -736,14 +778,15 @@ export async function optimizeFleetForMap(
         continue;
       }
 
-      const lastSlotIdx = findLastMatchingSlotIndex(baseShips, reserve.masterShip.type);
+      const lastSlotIdx = findLastMatchingSlotIndex(baseShips, reserve.masterShip.type, lockedIds);
       if (lastSlotIdx < 0) continue;
 
       const targetSlots = [lastSlotIdx];
       if (
         rIdx < 2 &&
         lastSlotIdx !== 0 &&
-        baseShips[0]?.masterShip.type === reserve.masterShip.type
+        baseShips[0]?.masterShip.type === reserve.masterShip.type &&
+        !lockedIds?.has(baseShips[0]!.ownedShip.instanceId)
       ) {
         targetSlots.push(0);
       }
@@ -968,7 +1011,8 @@ export async function optimizeFleetForMap(
       buildSortieConfigForCandidate(candidate, enemyCatalog, runs, constraints),
     simRunner,
     generateCustomMutations,
-    validateCandidate: activeQuest ? isQuestValid : undefined,
+    validateCandidate:
+      activeQuest || includedInstanceSet.size > 0 ? isCandidateValid : undefined,
     budget,
     onProgress,
   });

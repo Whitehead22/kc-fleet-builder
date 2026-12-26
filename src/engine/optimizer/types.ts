@@ -42,6 +42,12 @@ export interface FleetArchetype {
 
 export interface OptimizerConstraints {
   readonly excludedShipInstanceIds?: readonly number[];
+  /**
+   * Optional ship instance IDs to include:
+   * - When count <= fleet size: all listed ships MUST be placed in the fleet.
+   * - When count > fleet size: fleet ships are picked exclusively from this pool.
+   */
+  readonly includedShipInstanceIds?: readonly number[];
   readonly moraleMode?: MoraleMode;
   readonly equipmentMode?: EquipmentMode;
   readonly phase?: number;

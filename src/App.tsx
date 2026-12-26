@@ -25,6 +25,7 @@ import type {
   MoraleMode,
   OptimizerProgress,
   ParetoOptimizationResult,
+  VerifiedFleetCandidate,
 } from './engine';
 import {
   exportToDeckBuilderJson,
@@ -32,6 +33,11 @@ import {
 } from './engine/export/deckBuilder';
 import type { MapId, PlayerArsenal } from './types/domain';
 import { ArsenalPanel } from './ui/ArsenalPanel';
+import {
+  buildFleetImageFilename,
+  renderFleetCardPngWithMetadata,
+  triggerBrowserDownload,
+} from './ui/fleetImageExport';
 import {
   OptimizerControls,
   PRECISION_BUDGETS,
@@ -42,8 +48,10 @@ import { RosterExclusionPanel } from './ui/RosterExclusionPanel';
 import {
   clearStoredArsenal,
   loadExcludedShipIds,
+  loadIncludedShipIds,
   loadStoredArsenal,
   saveExcludedShipIds,
+  saveIncludedShipIds,
   saveStoredArsenal,
 } from './ui/storage';
 
@@ -78,6 +86,7 @@ export function App() {
 
   const [arsenal, setArsenal] = useState<PlayerArsenal | null>(() => loadStoredArsenal());
   const [excludedIds, setExcludedIds] = useState<number[]>(() => loadExcludedShipIds());
+  const [includedIds, setIncludedIds] = useState<number[]>(() => loadIncludedShipIds());
 
   const [mapId, setMapId] = useState<MapId>('2-5');
   const [phase, setPhase] = useState<number>(1);
@@ -150,18 +159,53 @@ export function App() {
     clearStoredArsenal();
     setExcludedIds([]);
     saveExcludedShipIds([]);
+    setIncludedIds([]);
+    saveIncludedShipIds([]);
     setResult(null);
     setRunError(null);
   }, []);
 
-  const handleToggleExclude = useCallback((instanceId: number) => {
-    setExcludedIds((prev) => {
-      const next = prev.includes(instanceId)
-        ? prev.filter((id) => id !== instanceId)
-        : [...prev, instanceId];
-      saveExcludedShipIds(next);
+  const handleToggleInclude = useCallback((instanceId: number) => {
+    setIncludedIds((prev) => {
+      const willInclude = !prev.includes(instanceId);
+      const next = willInclude
+        ? [...prev, instanceId]
+        : prev.filter((id) => id !== instanceId);
+      saveIncludedShipIds(next);
+      if (willInclude) {
+        setExcludedIds((prevEx) => {
+          if (!prevEx.includes(instanceId)) return prevEx;
+          const nextEx = prevEx.filter((id) => id !== instanceId);
+          saveExcludedShipIds(nextEx);
+          return nextEx;
+        });
+      }
       return next;
     });
+  }, []);
+
+  const handleToggleExclude = useCallback((instanceId: number) => {
+    setExcludedIds((prev) => {
+      const willExclude = !prev.includes(instanceId);
+      const next = willExclude
+        ? [...prev, instanceId]
+        : prev.filter((id) => id !== instanceId);
+      saveExcludedShipIds(next);
+      if (willExclude) {
+        setIncludedIds((prevInc) => {
+          if (!prevInc.includes(instanceId)) return prevInc;
+          const nextInc = prevInc.filter((id) => id !== instanceId);
+          saveIncludedShipIds(nextInc);
+          return nextInc;
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  const handleClearIncluded = useCallback(() => {
+    setIncludedIds([]);
+    saveIncludedShipIds([]);
   }, []);
 
   const handleClearExclusions = useCallback(() => {
@@ -248,6 +292,7 @@ export function App() {
         },
         constraints: {
           excludedShipInstanceIds: excludedIds,
+          includedShipInstanceIds: includedIds,
           moraleMode,
           equipmentMode,
           phase,
@@ -286,6 +331,7 @@ export function App() {
     isRunning,
     mapId,
     excludedIds,
+    includedIds,
     moraleMode,
     equipmentMode,
     phase,
@@ -321,6 +367,52 @@ export function App() {
       showToast(ok ? 'Copied Sortie Simulator JSON to clipboard.' : 'Clipboard copy failed.');
     },
     [
+      enemyCatalog,
+      moraleMode,
+      equipmentMode,
+      phase,
+      questPresetId,
+      enableLbas,
+      enableNodeSupport,
+      enableBossSupport,
+      showToast,
+    ],
+  );
+
+  const handleDownloadImage = useCallback(
+    async (verified: VerifiedFleetCandidate, highlightTitle?: string) => {
+      if (!enemyCatalog) return;
+      try {
+        const simulatorJson = exportToSimulatorJson(verified.candidate, enemyCatalog, 1000, {
+          moraleMode,
+          equipmentMode,
+          phase,
+          questPresetId: questPresetId || undefined,
+          enableLbas,
+          enableNodeSupport,
+          enableBossSupport,
+        });
+        const deckBuilderJson = exportToDeckBuilderJson(
+          verified.candidate,
+          arsenal?.hqLevel ?? 120,
+        );
+        const pngBlob = await renderFleetCardPngWithMetadata({
+          verified,
+          catalog: masterCatalog,
+          simulatorJson,
+          deckBuilderJson,
+          highlightTitle,
+        });
+        triggerBrowserDownload(pngBlob, buildFleetImageFilename(verified.candidate));
+        showToast('Downloaded PNG fleet card with embedded Simulator JSON metadata.');
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'PNG export failed.';
+        showToast(msg);
+      }
+    },
+    [
+      arsenal,
+      masterCatalog,
       enemyCatalog,
       moraleMode,
       equipmentMode,
@@ -396,8 +488,11 @@ export function App() {
           <RosterExclusionPanel
             arsenal={arsenal}
             catalog={masterCatalog}
+            includedIds={includedIds}
             excludedIds={excludedIds}
+            onToggleInclude={handleToggleInclude}
             onToggleExclude={handleToggleExclude}
+            onClearIncluded={handleClearIncluded}
             onClearExclusions={handleClearExclusions}
           />
         )}
@@ -453,6 +548,7 @@ export function App() {
               equipmentHolders={equipmentHolders}
               onCopyDeckBuilder={handleCopyDeckBuilder}
               onCopySimulator={handleCopySimulator}
+              onDownloadImage={handleDownloadImage}
             />
           </section>
         )}

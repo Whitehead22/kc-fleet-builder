@@ -309,4 +309,91 @@ describe('optimizeFleetForMap end-to-end integration', () => {
       expect(violations, `4-4 setup violations: ${violations.join('; ')}`).toEqual([]);
     }
   });
+
+  it('enforces includedShipInstanceIds in must-include mode (< fleet size) across Stage 1 and Stage 2 swaps', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = createDemoArsenal();
+
+    // Pick 2 distinct ships from Demo Arsenal: a CL and a DD (2 < 6 -> must-include both)
+    const clShip = arsenal.ships.find((s) => masterCatalog.shipsById.get(s.masterId)?.type === 'CL');
+    const ddShip = arsenal.ships.find((s) => masterCatalog.shipsById.get(s.masterId)?.type === 'DD');
+    expect(clShip).toBeDefined();
+    expect(ddShip).toBeDefined();
+    const mustIncludeIds = [clShip!.instanceId, ddShip!.instanceId];
+
+    const result = await optimizeFleetForMap({
+      mapId: '2-5',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: {
+        moraleMode: 'normal',
+        includedShipInstanceIds: mustIncludeIds,
+      },
+      budget: {
+        stage1Candidates: 4,
+        stage1Runs: 6,
+        stage2TopN: 2,
+        stage2Runs: 8,
+        maxLocalSwaps: 3,
+      },
+    });
+
+    expect(result.bestSRank).not.toBeNull();
+    for (const verified of result.allVerified) {
+      const ids = verified.candidate.ships.map((s) => s.ownedShip.instanceId);
+      for (const reqId of mustIncludeIds) {
+        expect(ids, `Must-include ship ${reqId} missing from ${verified.candidate.id}`).toContain(reqId);
+      }
+    }
+  });
+
+  it('enforces includedShipInstanceIds in roster-pool mode (> fleet size) on 1-5 (4-ship map)', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = createDemoArsenal();
+
+    // Pick 6 DDs/DEs/CLs (> 4 fleet size on 1-5 -> roster-pool mode: fleet must ONLY use ships from these 6)
+    const poolShips = arsenal.ships
+      .filter((s) => {
+        const t = masterCatalog.shipsById.get(s.masterId)?.type;
+        return t === 'DD' || t === 'DE' || t === 'CL';
+      })
+      .slice(0, 6);
+    expect(poolShips.length).toBe(6);
+    const poolIds = poolShips.map((s) => s.instanceId);
+    const poolIdSet = new Set(poolIds);
+
+    const result = await optimizeFleetForMap({
+      mapId: '1-5',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: {
+        moraleMode: 'normal',
+        includedShipInstanceIds: poolIds,
+      },
+      budget: {
+        stage1Candidates: 4,
+        stage1Runs: 6,
+        stage2TopN: 2,
+        stage2Runs: 8,
+        maxLocalSwaps: 2,
+      },
+    });
+
+    expect(result.bestSRank).not.toBeNull();
+    for (const verified of result.allVerified) {
+      expect(verified.candidate.ships.length).toBeLessThanOrEqual(4);
+      for (const ship of verified.candidate.ships) {
+        expect(
+          poolIdSet.has(ship.ownedShip.instanceId),
+          `Ship ${ship.masterShip.name} (${ship.ownedShip.instanceId}) is outside included roster pool`,
+        ).toBe(true);
+      }
+    }
+  });
 });
