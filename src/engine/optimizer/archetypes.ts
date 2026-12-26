@@ -22,6 +22,8 @@ function curated(
     minSurfaceRadars?: number;
     losRequirement?: { readonly cn: 1 | 2 | 3 | 4; readonly minLos: number };
     phase?: number;
+    kcnavSharePct?: number;
+    metaTags?: readonly string[];
   } = {},
 ): FleetArchetype {
   return {
@@ -35,7 +37,8 @@ function curated(
 }
 
 /**
- * Curated KanColle Phase 2 meta fleet archetypes covering all 36 maps across Worlds 1–7.
+ * Curated KanColle Phase 2 meta fleet archetypes covering all 36 maps across Worlds 1–7,
+ * augmented with KCNav (HQ >= 115) veteran EO, ranking, and XP-farm compositions.
  */
 export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]>> = {
   // ---------------------------------------------------------------------------
@@ -76,19 +79,50 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '1-5': [
+    curated('1-5', '1dd-3de', 'KCNav #1 OASW Escort (1DD 3DE)', ['DD', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 49.4,
+      metaTags: ['eo', 'full-asw'],
+    }),
+    curated('1-5', '4de', 'KCNav #2 Pure DE OASW (4DE)', ['DE', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 25.5,
+      metaTags: ['eo', 'full-asw'],
+    }),
+    curated('1-5', '1cl-3de', 'KCNav #3 CL OASW Escort (1CL 3DE)', ['CL', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 9.1,
+      metaTags: ['eo', 'full-asw'],
+    }),
     curated('1-5', '1cvl-3de', '4-Ship OASW Escort (1CVL 3DE)', ['CVL', 'DE', 'DE', 'DE'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 1.5,
+      metaTags: ['eo', 'full-asw'],
     }),
     curated('1-5', '1cvl-1dd-2de', '4-Ship OASW Mixed (1CVL 1DD 2DE)', ['CVL', 'DD', 'DE', 'DE'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
     }),
     curated('1-5', '4dd-oasw', '4-Ship Destroyer OASW (4DD)', ['DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 4.9,
+      metaTags: ['eo', 'full-asw'],
     }),
   ],
   '1-6': [
     curated('1-6', '1cl-5dd', 'South Shortest (1CL 5DD)', ['CL', 'DD', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['oasw', 'aaci', 'oasw', 'shelling', 'night-ci', 'night-ci'],
+      kcnavSharePct: 54.0,
+      metaTags: ['eo', 'aaci'],
+    }),
+    curated('1-6', '2cvl-1cl-3dd', 'Carrier North Sweep (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'oasw', 'aaci', 'shelling', 'night-ci'],
+      kcnavSharePct: 9.1,
+      metaTags: ['eo', 'aaci'],
+    }),
+    curated('1-6', '1cl-2dd-3de', 'South DE OASW Escort (1CL 2DD 3DE)', ['CL', 'DD', 'DD', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'aaci', 'shelling', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 5.4,
+      metaTags: ['eo', 'aaci'],
     }),
     curated('1-6', '1cl-4dd-1de', 'South OASW Escort (1CL 4DD 1DE)', ['CL', 'DD', 'DD', 'DD', 'DD', 'DE'], {
       preferredRoles: ['oasw', 'aaci', 'oasw', 'shelling', 'night-ci', 'oasw'],
@@ -112,6 +146,21 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '2-2': [
+    curated('2-2', '1av-2cvl-1cl-2de', 'KCNav #1 Bauxite Sweep (1AV 2CVL 1CL 2DE)', ['AV', 'CVL', 'CVL', 'CL', 'DE', 'DE'], {
+      preferredRoles: ['transport', 'carrier', 'carrier', 'shelling', 'oasw', 'oasw'],
+      kcnavSharePct: 15.6,
+      metaTags: ['xp-farm'],
+    }),
+    curated('2-2', '1av-1cl-4dd', 'Light AV Torpedo (1AV 1CL 4DD)', ['AV', 'CL', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['transport', 'shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+      kcnavSharePct: 10.0,
+      metaTags: ['xp-farm'],
+    }),
+    curated('2-2', '1av-2cvl-1dd-2de', 'Low-Cost AV Carriers (1AV 2CVL 1DD 2DE)', ['AV', 'CVL', 'CVL', 'DD', 'DE', 'DE'], {
+      preferredRoles: ['transport', 'carrier', 'carrier', 'shelling', 'oasw', 'oasw'],
+      kcnavSharePct: 7.8,
+      metaTags: ['xp-farm'],
+    }),
     curated('2-2', '1av-2cvl-1cl-2dd', 'Shortest 2-Battle (1AV 2CVL 1CL 2DD)', ['AV', 'CVL', 'CVL', 'CL', 'DD', 'DD'], {
       preferredRoles: ['transport', 'carrier', 'carrier', 'shelling', 'shelling', 'night-ci'],
     }),
@@ -130,15 +179,49 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
   '2-4': [
     curated('2-4', '1cav-1cl-4dd', 'Guaranteed Light Route (1CAV 1CL 4DD)', ['CAV', 'CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'aaci', 'shelling', 'night-ci', 'night-ci'],
+      kcnavSharePct: 26.4,
+      metaTags: ['xp-farm', 'aaci'],
+    }),
+    curated('2-4', '2cv-1cvl-1cl-2dd', '3-Carrier Sweep (2CV 1CVL 1CL 2DD)', ['CV', 'CV', 'CVL', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'shelling', 'aaci', 'night-ci'],
+      kcnavSharePct: 9.9,
+      metaTags: ['xp-farm', 'aaci'],
+    }),
+    curated('2-4', '1cv-1cvl-1cav-1cl-2dd', 'Balanced Carrier Cruiser (1CV 1CVL 1CAV 1CL 2DD)', ['CV', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
+      kcnavSharePct: 7.4,
+      metaTags: ['xp-farm'],
     }),
     curated('2-4', '1fbb-1cv-1cvl-1cl-2dd', 'Balanced Strike (1FBB 1CV 1CVL 1CL 2DD)', ['FBB', 'CV', 'CVL', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'carrier', 'shelling', 'aaci', 'night-ci'],
     }),
     curated('2-4', '2cvl-1cav-1cl-2dd', 'Light Carrier Cruiser (2CVL 1CAV 1CL 2DD)', ['CVL', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
+      kcnavSharePct: 8.1,
     }),
   ],
   '2-5': [
+    curated('2-5', '1cv-1cvl-1cl-3dd', 'KCNav #1 Fast Carrier (1CV 1CVL 1CL 3DD)', ['CV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'aaci', 'shelling', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 1, minLos: 34 },
+      kcnavSharePct: 66.4,
+      metaTags: ['eo'],
+    }),
+    curated('2-5', '1cvb-1cvl-1cl-3dd', 'KCNav #2 Fast CVB (1CVB 1CVL 1CL 3DD)', ['CVB', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'aaci', 'shelling', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 1, minLos: 34 },
+      kcnavSharePct: 10.9,
+      metaTags: ['eo'],
+    }),
+    curated('2-5', '1ca-1cl-4dd', 'Fast Surface Cruiser (1CA 1CL 4DD)', ['CA', 'CL', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'aaci', 'shelling', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 1, minLos: 34 },
+      kcnavSharePct: 5.2,
+      metaTags: ['eo'],
+    }),
     curated('2-5', '1cl-5dd', 'Fast Torpedo Squadron (1CL 5DD)', ['CL', 'DD', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       requiresFast: true,
@@ -148,6 +231,7 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
       requiresFast: true,
       losRequirement: { cn: 1, minLos: 34 },
+      kcnavSharePct: 3.3,
     }),
     curated('2-5', '1cvl-1ca-1cl-3dd', 'Fast Carrier Cruiser (1CVL 1CA 1CL 3DD)', ['CVL', 'CA', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
@@ -172,6 +256,15 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       preferredRoles: ['speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost'],
       requiresFast: true,
       requiresFastPlus: true,
+      kcnavSharePct: 78.9,
+      metaTags: ['ranking', 'fast-plus'],
+    }),
+    curated('3-2', '1ao-1cl-4dd-fast-plus', 'KCNav #2 Fast+ AO Supply (1AO 1CL 4DD)', ['AO', 'CL', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost'],
+      requiresFast: true,
+      requiresFastPlus: true,
+      kcnavSharePct: 21.0,
+      metaTags: ['ranking', 'fast-plus'],
     }),
     curated('3-2', '1cl-5dd-fast-radar', 'Fast + Surface Radar (1CL 5DD)', ['CL', 'DD', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
@@ -196,20 +289,49 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '3-4': [
+    curated('3-4', '1cav-2cl-3dd', 'Light Surface Route (1CAV 2CL 3DD)', ['CAV', 'CL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'night-ci', 'night-ci'],
+      kcnavSharePct: 60.6,
+      metaTags: ['ranking', 'aaci'],
+    }),
     curated('3-4', '2cv-2cvl-1av-1cl', 'Quasi-North 4-Carrier (2CV 2CVL 1AV 1CL)', ['CV', 'CV', 'CVL', 'CVL', 'AV', 'CL'], {
       preferredRoles: ['carrier', 'carrier', 'carrier', 'carrier', 'transport', 'shelling'],
+      kcnavSharePct: 13.1,
+      metaTags: ['ranking'],
+    }),
+    curated('3-4', '2cv-1cvl-1cl-2dd', '3-Carrier Escort (2CV 1CVL 1CL 2DD)', ['CV', 'CV', 'CVL', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'shelling', 'aaci', 'night-ci'],
+      kcnavSharePct: 12.5,
+      metaTags: ['ranking'],
     }),
     curated('3-4', '2cv-1cvl-1av-1cl-1dd', 'Quasi-North Balanced (2CV 1CVL 1AV 1CL 1DD)', ['CV', 'CV', 'CVL', 'AV', 'CL', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'carrier', 'transport', 'shelling', 'aaci'],
-    }),
-    curated('3-4', '1cav-2cl-3dd', 'Light Surface Route (1CAV 2CL 3DD)', ['CAV', 'CL', 'CL', 'DD', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'night-ci', 'night-ci'],
     }),
   ],
   '3-5': [
     curated('3-5', 'south-1cl-5dd', 'South Torpedo Squadron (1CL 5DD)', ['CL', 'DD', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'aaci', 'night-ci', 'night-ci', 'night-ci'],
       losRequirement: { cn: 4, minLos: 28 },
+      kcnavSharePct: 43.5,
+      metaTags: ['eo'],
+    }),
+    curated('3-5', 'south-1ao-3av-2cl', 'KCNav #2 Quasi-South Seaplane (1AO 3AV 2CL)', ['AO', 'AV', 'AV', 'AV', 'CL', 'CL'], {
+      preferredRoles: ['transport', 'shelling', 'shelling', 'shelling', 'shelling', 'shelling'],
+      losRequirement: { cn: 4, minLos: 28 },
+      kcnavSharePct: 16.4,
+      metaTags: ['eo'],
+    }),
+    curated('3-5', 'south-1av-5dd', 'South AV Torpedo (1AV 5DD)', ['AV', 'DD', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['transport', 'shelling', 'aaci', 'night-ci', 'night-ci', 'night-ci'],
+      losRequirement: { cn: 4, minLos: 28 },
+      kcnavSharePct: 6.7,
+      metaTags: ['eo'],
+    }),
+    curated('3-5', 'south-4av-2cl', 'South Seaplane Swarm (4AV 2CL)', ['AV', 'AV', 'AV', 'AV', 'CL', 'CL'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'shelling', 'shelling'],
+      losRequirement: { cn: 4, minLos: 28 },
+      kcnavSharePct: 3.3,
+      metaTags: ['eo'],
     }),
     curated('3-5', 'south-1av-1cl-4dd', 'South Seaplane Support (1AV 1CL 4DD)', ['AV', 'CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['transport', 'shelling', 'aaci', 'night-ci', 'night-ci', 'night-ci'],
@@ -233,33 +355,109 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '4-2': [
+    curated('4-2', '2cv-1cvl-1cl-2dd', 'KCNav #1 Ranking Carriers (2CV 1CVL 1CL 2DD)', ['CV', 'CV', 'CVL', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'shelling', 'aaci', 'night-ci'],
+      kcnavSharePct: 11.2,
+      metaTags: ['ranking'],
+    }),
     curated('4-2', '2cvl-1cl-3dd', 'Shortest North (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+      kcnavSharePct: 10.1,
+      metaTags: ['ranking'],
+    }),
+    curated('4-2', '1cv-1cvl-1cl-3dd', 'Balanced North (1CV 1CVL 1CL 3DD)', ['CV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'aaci', 'shelling', 'night-ci'],
+      kcnavSharePct: 8.2,
+      metaTags: ['ranking'],
     }),
     curated('4-2', '2cv-1cl-3dd', 'Standard Carrier North (2CV 1CL 3DD)', ['CV', 'CV', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+      kcnavSharePct: 6.5,
     }),
   ],
   '4-3': [
-    curated('4-3', '2cv-1ca-1cl-2dd', 'Standard 2-Carrier Strike (2CV 1CA 1CL 2DD)', ['CV', 'CV', 'CA', 'CL', 'DD', 'DD'], {
-      preferredRoles: ['carrier', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
-    }),
     curated('4-3', '2cvl-1cl-3dd', 'Light Carrier Strike (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'oasw', 'oasw', 'night-ci', 'night-ci'],
+      kcnavSharePct: 54.9,
+      metaTags: ['xp-farm'],
+    }),
+    curated('4-3', '1cv-1cvl-2ca-2dd', 'Heavy Carrier Cruiser (1CV 1CVL 2CA 2DD)', ['CV', 'CVL', 'CA', 'CA', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'oasw', 'night-ci'],
+      kcnavSharePct: 9.4,
+      metaTags: ['xp-farm'],
+    }),
+    curated('4-3', '1cv-1cvl-1cl-3dd', 'Balanced 2-Carrier Sweep (1CV 1CVL 1CL 3DD)', ['CV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'oasw', 'oasw', 'night-ci', 'night-ci'],
+      kcnavSharePct: 5.2,
+      metaTags: ['xp-farm'],
+    }),
+    curated('4-3', '2cv-1ca-1cl-2dd', 'Standard 2-Carrier Strike (2CV 1CA 1CL 2DD)', ['CV', 'CV', 'CA', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
     }),
     curated('4-3', '1cv-1cvl-1cav-1cl-2dd', 'Carrier Cruiser Strike (1CV 1CVL 1CAV 1CL 2DD)', ['CV', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
     }),
   ],
   '4-4': [
-    curated('4-4', '1fbb-2cv-1cl-2dd', 'Shortest Boss Route (1FBB 2CV 1CL 2DD)', ['FBB', 'CV', 'CV', 'CL', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'carrier', 'carrier', 'oasw', 'oasw', 'night-ci'],
+    curated('4-4', '3cvl-1cl-2de', 'KCNav #1 Light Carrier DE (3CVL 1CL 2DE)', ['CVL', 'CVL', 'CVL', 'CL', 'DE', 'DE'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 13.0,
+      metaTags: ['ranking'],
+    }),
+    curated('4-4', '2cv-1cvl-1cl-2de', 'KCNav #2 Heavy Carrier DE (2CV 1CVL 1CL 2DE)', ['CV', 'CV', 'CVL', 'CL', 'DE', 'DE'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 12.2,
+      metaTags: ['ranking'],
     }),
     curated('4-4', '2cv-1cvl-1cl-2dd', '3-Carrier Route (2CV 1CVL 1CL 2DD)', ['CV', 'CV', 'CVL', 'CL', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'carrier', 'oasw', 'oasw', 'night-ci'],
+      kcnavSharePct: 11.2,
+      metaTags: ['ranking'],
+    }),
+    curated('4-4', '3cvl-1cl-2dd', '3-CVL Ranking Sweep (3CVL 1CL 2DD)', ['CVL', 'CVL', 'CVL', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'oasw', 'oasw', 'night-ci'],
+      kcnavSharePct: 6.4,
+      metaTags: ['ranking'],
+    }),
+    curated('4-4', '1fbb-2cv-1cl-2dd', 'Shortest Boss Route (1FBB 2CV 1CL 2DD)', ['FBB', 'CV', 'CV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'carrier', 'oasw', 'oasw', 'night-ci'],
     }),
   ],
   '4-5': [
+    curated('4-5', '2cvl-1cl-3dd', 'KCNav #1 Light Anti-Install (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'oasw', 'night-ci'],
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 11.9,
+      metaTags: ['eo', 'anti-install'],
+    }),
+    curated('4-5', '1cv-1cvl-1cl-3dd', 'KCNav #2 Carrier Strike (1CV 1CVL 1CL 3DD)', ['CV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'oasw', 'night-ci'],
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 11.5,
+      metaTags: ['eo', 'anti-install'],
+    }),
+    curated('4-5', '1cv-1cvl-1cl-2dd-1de', 'KCNav #3 DE Escort (1CV 1CVL 1CL 2DD 1DE)', ['CV', 'CVL', 'CL', 'DD', 'DD', 'DE'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'oasw'],
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 10.3,
+      metaTags: ['eo', 'anti-install'],
+    }),
+    curated('4-5', 'fast-plus-2cv-2cvl-1cav-1clt', 'Fast+ 4-Carrier CLT (2CV 2CVL 1CAV 1CLT)', ['CV', 'CV', 'CVL', 'CVL', 'CAV', 'CLT'], {
+      preferredRoles: ['speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost'],
+      requiresFast: true,
+      requiresFastPlus: true,
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 10.2,
+      metaTags: ['eo', 'anti-install', 'fast-plus'],
+    }),
+    curated('4-5', 'fast-plus-2cv-2cvl-1cav-1cl', 'Fast+ 4-Carrier CL (2CV 2CVL 1CAV 1CL)', ['CV', 'CV', 'CVL', 'CVL', 'CAV', 'CL'], {
+      preferredRoles: ['speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost'],
+      requiresFast: true,
+      requiresFastPlus: true,
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 4.5,
+      metaTags: ['eo', 'anti-install', 'fast-plus'],
+    }),
     curated('4-5', 'fast-plus-heavy', 'Fast+ Shortest (2FBB 2CV 2CA)', ['FBB', 'FBB', 'CV', 'CV', 'CA', 'CA'], {
       preferredRoles: ['speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost'],
       requiresFast: true,
@@ -292,6 +490,34 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '5-2': [
+    curated('5-2', '2fbb-2cvb-2dd', 'KCNav #1 CarDiv 5 Heavy (2FBB 2CVB 2DD)', ['FBB', 'FBB', 'CVB', 'CVB', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'carrier', 'carrier', 'aaci', 'oasw'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 18.7,
+      metaTags: ['xp-farm', 'aaci'],
+    }),
+    curated('5-2', '1fbb-2cvb-1cav-2dd', 'KCNav #2 CarDiv 5 CAV (1FBB 2CVB 1CAV 2DD)', ['FBB', 'CVB', 'CVB', 'CAV', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'carrier', 'shelling', 'aaci', 'oasw'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 16.9,
+      metaTags: ['xp-farm', 'aaci'],
+    }),
+    curated('5-2', '1fbb-2cvb-1cl-2dd', 'CarDiv 5 CL Escort (1FBB 2CVB 1CL 2DD)', ['FBB', 'CVB', 'CVB', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'carrier', 'shelling', 'aaci', 'oasw'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 11.9,
+      metaTags: ['xp-farm', 'aaci'],
+    }),
+    curated('5-2', '2cvl-3cav-1cl', 'Light Carrier Cruiser (2CVL 3CAV 1CL)', ['CVL', 'CVL', 'CAV', 'CAV', 'CAV', 'CL'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'shelling', 'shelling'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 70 },
+      kcnavSharePct: 8.6,
+      metaTags: ['xp-farm'],
+    }),
     curated('5-2', 'fast-2cv-1cvl-1fbb-2dd', 'Fast Shortest (1FBB 2CV 1CVL 2DD)', ['FBB', 'CV', 'CV', 'CVL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'carrier', 'carrier', 'aaci', 'night-ci'],
       requiresFast: true,
@@ -309,6 +535,24 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '5-3': [
+    curated('5-3', '2cav-3ca-1cl', 'KCNav #1 Heavy Night (2CAV 3CA 1CL)', ['CAV', 'CAV', 'CA', 'CA', 'CA', 'CL'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'night-ci', 'shelling'],
+      requiresFast: true,
+      kcnavSharePct: 17.3,
+      metaTags: ['xp-farm', 'night-battle'],
+    }),
+    curated('5-3', '2fbb-1cav-1cl-2dd', 'KCNav #2 Fast BB Night (2FBB 1CAV 1CL 2DD)', ['FBB', 'FBB', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      kcnavSharePct: 11.0,
+      metaTags: ['xp-farm', 'night-battle'],
+    }),
+    curated('5-3', '2cav-1cl-3dd', 'Light Night Cruisers (2CAV 1CL 3DD)', ['CAV', 'CAV', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      kcnavSharePct: 9.0,
+      metaTags: ['xp-farm', 'night-battle'],
+    }),
     curated('5-3', 'fast-2ca-1cl-3dd', 'Fast Night Cruisers (2CA 1CL 3DD)', ['CA', 'CA', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'night-ci', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       requiresFast: true,
@@ -323,6 +567,26 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '5-4': [
+    curated('5-4', '3ca-1cl-2dd', 'KCNav #1 Night Cruisers (3CA 1CL 2DD)', ['CA', 'CA', 'CA', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 45 },
+      kcnavSharePct: 17.5,
+      metaTags: ['ranking', 'night-battle'],
+    }),
+    curated('5-4', '1bbv-1cav-1cl-3dd', 'KCNav #2 Aviation BB (1BBV 1CAV 1CL 3DD)', ['BBV', 'CAV', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'night-ci', 'night-ci'],
+      losRequirement: { cn: 2, minLos: 45 },
+      kcnavSharePct: 17.3,
+      metaTags: ['ranking', 'night-battle'],
+    }),
+    curated('5-4', '2fbb-1cl-3dd', 'Fast Double BB (2FBB 1CL 3DD)', ['FBB', 'FBB', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 45 },
+      kcnavSharePct: 8.5,
+      metaTags: ['ranking', 'night-battle'],
+    }),
     curated('5-4', 'fast-south-1fbb-2ca-3dd', 'Fast Middle/South (1FBB 2CA 3DD)', ['FBB', 'CA', 'CA', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       requiresFast: true,
@@ -335,6 +599,24 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '5-5': [
+    curated('5-5', '1bbv-1bb-1cav-1cl-2dd', 'KCNav #1 Yamato/Musashi Touch (1BBV 1BB 1CAV 1CL 2DD)', ['BBV', 'BB', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'oasw', 'aaci'],
+      losRequirement: { cn: 2, minLos: 66 },
+      kcnavSharePct: 26.9,
+      metaTags: ['eo', 'touch'],
+    }),
+    curated('5-5', '1ao-1bbv-1bb-1cv-2dd', 'KCNav #2 Central AO Touch (1AO 1BBV 1BB 1CV 2DD)', ['AO', 'BBV', 'BB', 'CV', 'DD', 'DD'], {
+      preferredRoles: ['transport', 'shelling', 'shelling', 'carrier', 'oasw', 'aaci'],
+      losRequirement: { cn: 2, minLos: 80 },
+      kcnavSharePct: 26.4,
+      metaTags: ['eo', 'touch'],
+    }),
+    curated('5-5', '1bb-1fbb-1cav-1cl-2dd', 'Heavy Touch Surface (1BB 1FBB 1CAV 1CL 2DD)', ['BB', 'FBB', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'oasw', 'aaci'],
+      losRequirement: { cn: 2, minLos: 66 },
+      kcnavSharePct: 4.8,
+      metaTags: ['eo', 'touch'],
+    }),
     curated('5-5', 'central-fast', 'Central Fast (1FBB 1CVL 1CAV 1CL 2DD)', ['FBB', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
       requiresFast: true,
@@ -373,6 +655,18 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '6-2': [
+    curated('6-2', '1av-1bb-1cv-1cav-2dd', 'KCNav #1 Touch + K2T (1AV 1BB 1CV 1CAV 2DD)', ['AV', 'BB', 'CV', 'CAV', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'carrier', 'shelling', 'aaci', 'night-ci'],
+      losRequirement: { cn: 3, minLos: 50 },
+      kcnavSharePct: 27.5,
+      metaTags: ['ranking', 'touch'],
+    }),
+    curated('6-2', '1bb-1cv-1cav-1clt-2dd', 'CLT Opening Strike (1BB 1CV 1CAV 1CLT 2DD)', ['BB', 'CV', 'CAV', 'CLT', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'shelling', 'torpedo', 'aaci', 'night-ci'],
+      losRequirement: { cn: 3, minLos: 50 },
+      kcnavSharePct: 7.1,
+      metaTags: ['ranking'],
+    }),
     curated('6-2', '1bb-1cv-1ca-1cl-2dd', '3-Battle MS Route (1BB 1CV 1CA 1CL 2DD)', ['BB', 'CV', 'CA', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
       losRequirement: { cn: 3, minLos: 50 },
@@ -390,10 +684,19 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     curated('6-3', '1av-1cl-4dd', 'Shortest Skips F (1AV 1CL 4DD)', ['AV', 'CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['transport', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       losRequirement: { cn: 3, minLos: 38 },
+      kcnavSharePct: 85.9,
+      metaTags: ['ranking'],
+    }),
+    curated('6-3', '1ct-1av-1cl-3dd', 'KCNav #2 CT Support (1CT 1AV 1CL 3DD)', ['CT', 'AV', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'transport', 'shelling', 'aaci', 'night-ci', 'night-ci'],
+      losRequirement: { cn: 3, minLos: 38 },
+      kcnavSharePct: 11.0,
+      metaTags: ['ranking'],
     }),
     curated('6-3', '1av-2cl-3dd', 'Double CL Support (1AV 2CL 3DD)', ['AV', 'CL', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['transport', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       losRequirement: { cn: 3, minLos: 38 },
+      kcnavSharePct: 1.3,
     }),
     curated('6-3', '2av-1cl-3dd', 'Double AV Support (2AV 1CL 3DD)', ['AV', 'AV', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['transport', 'transport', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
@@ -405,6 +708,21 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'transport', 'night-ci'],
       requiresFast: true,
     }),
+    curated('6-4', '1bbv-2cl-3dd', 'KCNav #1 Left Ise+2CL (1BBV 2CL 3DD)', ['BBV', 'CL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'shelling', 'night-ci'],
+      kcnavSharePct: 27.6,
+      metaTags: ['ranking', 'anti-install'],
+    }),
+    curated('6-4', '1bbv-1cv-1cav-1cl-2dd', 'KCNav #2 Right Carrier (1BBV 1CV 1CAV 1CL 2DD)', ['BBV', 'CV', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
+      kcnavSharePct: 16.7,
+      metaTags: ['ranking', 'anti-install'],
+    }),
+    curated('6-4', '1av-2bb-1cav-2dd', 'Right Nagato Touch (1AV 2BB 1CAV 2DD)', ['AV', 'BB', 'BB', 'CAV', 'DD', 'DD'], {
+      preferredRoles: ['transport', 'shelling', 'shelling', 'shelling', 'aaci', 'night-ci'],
+      kcnavSharePct: 7.1,
+      metaTags: ['ranking', 'anti-install', 'touch'],
+    }),
     curated('6-4', 'left-1fbb-1cav-4dd', 'Left Start Fast 4DD (1FBB 1CAV 4DD)', ['FBB', 'CAV', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'aaci', 'transport', 'night-ci', 'night-ci'],
       requiresFast: true,
@@ -414,6 +732,24 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '6-5': [
+    curated('6-5', 'south-2bbv-1cav-1cl-2dd', 'KCNav #1 South Double BBV (2BBV 1CAV 1CL 2DD)', ['BBV', 'BBV', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'aaci', 'oasw'],
+      losRequirement: { cn: 3, minLos: 35 },
+      kcnavSharePct: 39.0,
+      metaTags: ['eo', 'touch', 'aaci'],
+    }),
+    curated('6-5', 'south-1bbv-1bb-1cav-1cl-2dd', 'KCNav #2 South BBV+Touch (1BBV 1BB 1CAV 1CL 2DD)', ['BBV', 'BB', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'aaci', 'oasw'],
+      losRequirement: { cn: 3, minLos: 35 },
+      kcnavSharePct: 36.1,
+      metaTags: ['eo', 'touch', 'aaci'],
+    }),
+    curated('6-5', 'south-2bbv-2cl-2dd', 'South Double BBV+CL (2BBV 2CL 2DD)', ['BBV', 'BBV', 'CL', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'aaci', 'oasw'],
+      losRequirement: { cn: 3, minLos: 35 },
+      kcnavSharePct: 6.7,
+      metaTags: ['eo', 'aaci'],
+    }),
     curated('6-5', 'north-heavy', 'North Heavy (1BB 2CV 1CA 1CL 1DD)', ['BB', 'CV', 'CV', 'CA', 'CL', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'carrier', 'aaci', 'shelling', 'aaci'],
       losRequirement: { cn: 3, minLos: 50 },
@@ -434,18 +770,29 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
   '7-1': [
     curated('7-1', '1cl-4dd', '5-Ship OASW Shortest (1CL 4DD)', ['CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'shelling'],
+      kcnavSharePct: 99.3,
+      metaTags: ['ranking', 'xp-farm', 'full-asw'],
     }),
     curated('7-1', '1cl-1dd-3de', '5-Ship OASW DE Escort (1CL 1DD 3DE)', ['CL', 'DD', 'DE', 'DE', 'DE'], {
       preferredRoles: ['oasw', 'shelling', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 0.2,
     }),
     curated('7-1', '1dd-3de', '4-Ship OASW Light (1DD 3DE)', ['DD', 'DE', 'DE', 'DE'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
+      kcnavSharePct: 0.1,
     }),
   ],
   '7-2': [
+    curated('7-2', 'p1-2cvl-3de', 'KCNav #1 Phase 1 ASW Leveling (2CVL 3DE)', ['CVL', 'CVL', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'oasw'],
+      phase: 1,
+      kcnavSharePct: 68.8,
+      metaTags: ['xp-farm', 'cvl-oasw'],
+    }),
     curated('7-2', 'p1-1cvl-1dd-3de', 'Phase 1 ASW Shortest (1CVL 1DD 3DE)', ['CVL', 'DD', 'DE', 'DE', 'DE'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'oasw'],
       phase: 1,
+      kcnavSharePct: 6.3,
     }),
     curated('7-2', 'p1-1cvl-4dd', 'Phase 1 ASW Light (1CVL 4DD)', ['CVL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'shelling'],
@@ -454,6 +801,14 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     curated('7-2', 'p1-1cl-4dd', 'Phase 1 ASW Torpedo (1CL 4DD)', ['CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'shelling'],
       phase: 1,
+    }),
+    curated('7-2', 'p2-fast-1cv-1cvl-1cav-1cl-2dd', 'KCNav #1 Phase 2 Fast (1CV 1CVL 1CAV 1CL 2DD)', ['CV', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'aaci', 'oasw'],
+      requiresFast: true,
+      losRequirement: { cn: 4, minLos: 69 },
+      phase: 2,
+      kcnavSharePct: 23.6,
+      metaTags: ['aaci'],
     }),
     curated('7-2', 'p2-fast-1fbb-2cvl-1cl-2dd', 'Phase 2 Fast Shortest (1FBB 2CVL 1CL 2DD)', ['FBB', 'CVL', 'CVL', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'carrier', 'oasw', 'oasw', 'night-ci'],
@@ -479,6 +834,20 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       requiresFast: true,
       phase: 1,
     }),
+    curated('7-3', 'p2-fast-1cav-1ca-1cl-1dd', 'KCNav #1 Phase 2 Light (1CAV 1CA 1CL 1DD)', ['CAV', 'CA', 'CL', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci'],
+      requiresFast: true,
+      phase: 2,
+      kcnavSharePct: 22.0,
+      metaTags: ['ranking'],
+    }),
+    curated('7-3', 'p2-fast-1av-2ca-3dd', 'KCNav #2 Phase 2 AV Strike (1AV 2CA 3DD)', ['AV', 'CA', 'CA', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      phase: 2,
+      kcnavSharePct: 21.8,
+      metaTags: ['ranking'],
+    }),
     curated('7-3', 'p2-fast-1ca-1cl-4dd', 'Phase 2 Fast Light (1CA 1CL 4DD)', ['CA', 'CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       requiresFast: true,
@@ -496,9 +865,23 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '7-4': [
+    curated('7-4', '2cvl-1cl-3dd', 'KCNav #1 Double CVL OASW (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'aaci', 'oasw', 'oasw', 'night-ci'],
+      losRequirement: { cn: 4, minLos: 37 },
+      kcnavSharePct: 30.3,
+      metaTags: ['ranking', 'aaci', 'full-asw'],
+    }),
     curated('7-4', '1bbv-1cvl-1cl-3dd', 'Balanced OASW Air (1BBV 1CVL 1CL 3DD)', ['BBV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'oasw', 'oasw', 'aaci', 'night-ci'],
       losRequirement: { cn: 4, minLos: 37 },
+      kcnavSharePct: 17.6,
+      metaTags: ['ranking', 'aaci', 'full-asw'],
+    }),
+    curated('7-4', '1bbv-1cvl-1cl-2dd-1de', 'KCNav #3 Escort Mix (1BBV 1CVL 1CL 2DD 1DE)', ['BBV', 'CVL', 'CL', 'DD', 'DD', 'DE'], {
+      preferredRoles: ['shelling', 'carrier', 'oasw', 'aaci', 'oasw', 'oasw'],
+      losRequirement: { cn: 4, minLos: 37 },
+      kcnavSharePct: 11.8,
+      metaTags: ['ranking', 'aaci'],
     }),
     curated('7-4', '1cvl-1cl-3dd-1de', 'Light OASW Air (1CVL 1CL 3DD 1DE)', ['CVL', 'CL', 'DD', 'DD', 'DD', 'DE'], {
       preferredRoles: ['carrier', 'oasw', 'oasw', 'aaci', 'night-ci', 'oasw'],
@@ -519,6 +902,27 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       preferredRoles: ['shelling', 'carrier', 'shelling', 'transport', 'oasw', 'night-ci'],
       requiresFast: true,
       phase: 2,
+    }),
+    curated('7-5', 'p3-1bbv-1cav-1cl-3dd', 'KCNav #1 Phase 3 BBV+CAV (1BBV 1CAV 1CL 3DD)', ['BBV', 'CAV', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'oasw', 'night-ci'],
+      losRequirement: { cn: 4, minLos: 63 },
+      phase: 3,
+      kcnavSharePct: 27.6,
+      metaTags: ['eo', 'anti-install', 'aaci'],
+    }),
+    curated('7-5', 'p3-1av-1cvl-1cav-1cl-2dd', 'KCNav #2 Phase 3 AV+CVL (1AV 1CVL 1CAV 1CL 2DD)', ['AV', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'shelling', 'shelling', 'aaci', 'oasw'],
+      losRequirement: { cn: 4, minLos: 63 },
+      phase: 3,
+      kcnavSharePct: 11.9,
+      metaTags: ['eo', 'anti-install', 'aaci'],
+    }),
+    curated('7-5', 'p3-1bb-1cav-1cl-3dd', 'KCNav #3 Phase 3 Touch+CAV (1BB 1CAV 1CL 3DD)', ['BB', 'CAV', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'oasw', 'night-ci'],
+      losRequirement: { cn: 4, minLos: 63 },
+      phase: 3,
+      kcnavSharePct: 11.7,
+      metaTags: ['eo', 'anti-install', 'touch'],
     }),
     curated('7-5', 'p3-fast-1fbb-2clt-1cl-2dd', 'Phase 3 Fast Torpedo Strike (1FBB 2CLT 1CL 2DD)', ['FBB', 'CLT', 'CLT', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'torpedo', 'torpedo', 'oasw', 'oasw', 'night-ci'],
@@ -615,9 +1019,9 @@ const SHIP_TYPE_COMBAT_WEIGHT: Readonly<Record<string, number>> = {
   AR: 2,
 };
 
-const MAX_DYNAMIC_COMBINATIONS = 500;
-const MAX_DYNAMIC_RESULTS = 8;
-const MAX_DISTINCT_CLASSES = 4;
+const MAX_DYNAMIC_COMBINATIONS = 1200;
+const MAX_DYNAMIC_RESULTS = 20;
+const MAX_DISTINCT_CLASSES = 5;
 
 function buildRoutingContext(
   shipTypes: readonly string[],
@@ -956,19 +1360,21 @@ export function generateDynamicArchetypes(
  * Hybrid Archetype Generator:
  * 1. Returns curated meta archetypes that are playable with the player's roster.
  * 2. Augments or falls back to dynamically explored route-verified archetypes
- *    when curated archetypes cannot be filled or fewer than 3 curated options apply.
+ *    when fewer than `targetCount` curated options apply.
  */
 export function generateCandidateArchetypes(
   mapId: MapId,
   arsenal: PlayerArsenal,
   catalog: MasterDataCatalog,
   constraints?: OptimizerConstraints,
+  targetCount = 12,
 ): FleetArchetype[] {
   const availableShips = filterAvailableShips(arsenal, catalog, constraints);
   if (availableShips.length === 0) {
     return [];
   }
 
+  const desiredCount = Math.max(1, Math.floor(targetCount));
   const allCurated = CURATED_ARCHETYPES[mapId] ?? [];
   const phaseFilteredCurated =
     constraints?.phase !== undefined
@@ -1002,8 +1408,8 @@ export function generateCandidateArchetypes(
     }
   }
 
-  // Trigger dynamic fallback / broadening when curated coverage is limited (< 3).
-  if (playableCurated.length >= 3) {
+  // Trigger dynamic fallback / broadening whenever curated coverage is below targetCount.
+  if (playableCurated.length >= desiredCount) {
     return playableCurated;
   }
 
@@ -1033,6 +1439,9 @@ export function generateCandidateArchetypes(
 
   const playableDynamic: FleetArchetype[] = [];
   for (const archetype of dynamicCandidates) {
+    if (playableCurated.length + playableDynamic.length >= desiredCount) {
+      break;
+    }
     const sig = canonicalSignature(
       archetype.shipTypes,
       archetype.requiresFast,

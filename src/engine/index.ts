@@ -23,5 +23,6 @@ export * from './calculators';
 export * from './routing';
 export * from './simulator';
 export * from './optimizer';
+export * from '../data/kcnavMeta';
 export * from './quests/presets';
 export * from './benchmarks/metaBenchmarks';

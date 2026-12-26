@@ -327,6 +327,37 @@ describe('SimulatorPool', () => {
       expect(worker.postedMessages).toContainEqual({ type: 'cancel' });
     }
   });
+
+  it('reuses warm workers across sequential runs and terminates them on dispose()', async () => {
+    const createdWorkers: MockSimWorker[] = [];
+    const pool = new SimulatorPool(
+      () => {
+        const worker = new MockSimWorker('normal');
+        createdWorkers.push(worker);
+        return worker;
+      },
+      4,
+      { reuseWorkers: true },
+    );
+
+    for (let i = 0; i < 3; i += 1) {
+      const summary = await pool.run(createSampleConfig(100)).promise;
+      expect(summary.runs).toBe(100);
+      expect(summary.bossReachRate).toBeCloseTo(0.8, 6);
+      expect(summary.bossClearRate).toBeCloseTo(0.6, 6);
+    }
+
+    expect(createdWorkers).toHaveLength(4);
+    for (const worker of createdWorkers) {
+      expect(worker.terminated).toBe(false);
+      expect(worker.postedMessages).toHaveLength(3);
+    }
+
+    pool.dispose();
+    for (const worker of createdWorkers) {
+      expect(worker.terminated).toBe(true);
+    }
+  });
 });
 
 describe('runHeadlessNodeSimulation (kancolle-replay end-to-end)', () => {

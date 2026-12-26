@@ -1,5 +1,6 @@
+import { getMapShipMetaBonus } from '../../data/kcnavMeta';
 import type { MasterDataCatalog, MasterShip } from '../../data/masterData';
-import type { OwnedShip, PlayerArsenal } from '../../types/domain';
+import type { MapId, OwnedShip, PlayerArsenal } from '../../types/domain';
 import { interpolateShipStat } from '../calculators';
 import type { FleetArchetype, OptimizerConstraints, ShipRole } from './types';
 
@@ -24,8 +25,11 @@ const FLETCHER_CLASS_ID = 91;
 const ATLANTA_CLASS_ID = 99;
 const MAYA_KAI_NI_ID = 428;
 const ATLANTA_IDS = new Set<number>([597, 696]);
+const MIDGET_SUB_BONUS_IDS = new Set<number>([
+  200, 488, 750, 623, 657, 668, 751, 506, 507, 753, 581, 690, 586, 348, 106, 107,
+]);
 
-const RESERVES_PER_GROUP = 3;
+const RESERVES_PER_GROUP = 5;
 
 /**
  * Walks the `prevId` remodel chain (with cycle protection) to find the
@@ -97,6 +101,16 @@ export function scoreShipForRole(
   owned: OwnedShip,
   master: MasterShip,
   role: ShipRole,
+  mapId?: MapId,
+): number {
+  const base = scoreShipForRoleBase(owned, master, role);
+  return mapId ? base + getMapShipMetaBonus(mapId, master.id) : base;
+}
+
+function scoreShipForRoleBase(
+  owned: OwnedShip,
+  master: MasterShip,
+  role: ShipRole,
 ): number {
   const level = Math.max(1, owned.level);
   const ev = interpolateShipStat(master.evBase, master.ev, level);
@@ -108,6 +122,7 @@ export function scoreShipForRole(
   const maxSlot = master.slots.reduce((max, count) => Math.max(max, count), 0);
   const exBonus = owned.hasExSlot ? 1 : 0;
   const fastBonus = master.speed >= 10 ? 1 : 0;
+  const midgetSubBonus = MIDGET_SUB_BONUS_IDS.has(master.id) ? 1 : 0;
 
   switch (role) {
     case 'shelling':
@@ -118,6 +133,7 @@ export function scoreShipForRole(
         ev * 0.3 +
         master.range * 8 +
         master.slotCount * 12 +
+        midgetSubBonus * 28 +
         exBonus * 10 +
         fastBonus * 5 +
         level * 0.5
@@ -172,6 +188,7 @@ export function scoreShipForRole(
         master.tp * 3.0 +
         master.fp * 1.2 +
         (master.type === 'CLT' ? 60 : 0) +
+        midgetSubBonus * 40 +
         master.slotCount * 10 +
         exBonus * 12 +
         level * 0.5
@@ -328,6 +345,7 @@ export function selectShipsForArchetype(
         candidate.ownedShip,
         candidate.masterShip,
         role,
+        archetype.mapId,
       );
 
       if (
@@ -396,7 +414,7 @@ export function selectShipsForArchetype(
       })
       .map((candidate) => ({
         candidate,
-        score: scoreShipForRole(candidate.ownedShip, candidate.masterShip, role),
+        score: scoreShipForRole(candidate.ownedShip, candidate.masterShip, role, archetype.mapId),
       }))
       .sort(
         (a, b) =>

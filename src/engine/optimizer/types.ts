@@ -35,6 +35,8 @@ export interface FleetArchetype {
     readonly minLos: number;
   };
   readonly phase?: number;
+  readonly kcnavSharePct?: number;
+  readonly metaTags?: readonly string[];
   readonly source: 'curated' | 'dynamic';
 }
 
