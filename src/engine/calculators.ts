@@ -102,6 +102,8 @@ export interface OaswShipSpec {
 
 /** Input specification for an equipment item in AACI detection. */
 export interface AaciEquipSpec {
+  /** Optional master equipment ID (used for unique AACI setups like Atlanta-class) */
+  masterId?: number;
   /** Equipment type ID */
   equipType: number;
   /** Equipment anti-air stat */
@@ -356,6 +358,8 @@ const UNCONDITIONAL_OASW_SHIP_IDS = new Set<number>([
   520, // Janus
   893, // Janus Kai
   624, // Yuubari Kai Ni D
+  726, // Heywood L.E. Kai
+  737, // Richard P. Leary Kai
 ]);
 
 /** Escort CVLs with lower OASW thresholds (Taiyou-class, Shinyou, Zuihou K2B, Gambier Bay Mk.II). */
@@ -451,7 +455,12 @@ export function canPerformOasw(spec: OaswShipSpec): boolean {
 
 const AKIZUKI_CLASS_ID = 54;
 const FLETCHER_CLASS_ID = 91;
+const ATLANTA_CLASS_ID = 99;
 const MAYA_KAI_NI_ID = 428;
+const ISUZU_KAI_NI_ID = 141;
+const KASUMI_KAI_NI_B_ID = 470;
+const YUUBARI_KAI_NI_ID = 622;
+const YURA_KAI_NI_ID = 488;
 
 function isRadarEquip(equip: AaciEquipSpec): boolean {
   return (
@@ -476,8 +485,20 @@ export function detectAaciTypes(spec: AaciShipSpec): number[] {
   let airRadarCount = 0;
   let aaGunCount = 0;
   let cdmgCount = 0;
+  let atlantaDpGfcsCount = 0; // masterId 363
+  let atlantaDpCount = 0; // masterId 362
+  let gfcsMk37Count = 0; // masterId 307
+  let medHighAaGunCount = 0; // fallback for Atlanta without masterId
+  let hasAnyEquipMasterId = false;
 
   for (const equip of equips) {
+    if (equip.masterId !== undefined) {
+      hasAnyEquipMasterId = true;
+      if (equip.masterId === 363) atlantaDpGfcsCount += 1;
+      if (equip.masterId === 362) atlantaDpCount += 1;
+      if (equip.masterId === 307) gfcsMk37Count += 1;
+    }
+
     const isHa = Boolean(equip.isHighAngle);
     const isAafd = equip.isAafd ?? equip.equipType === EQUIP_TYPE.AAFD;
     const isRadar = isRadarEquip(equip);
@@ -486,6 +507,10 @@ export function detectAaciTypes(spec: AaciShipSpec): number[] {
       equip.isConcentratedAaGun ??
       (equip.equipType === EQUIP_TYPE.AA_GUN && equip.aa >= 9);
     const isAaGun = equip.equipType === EQUIP_TYPE.AA_GUN || isCdmg;
+
+    if (equip.equipType === 2 && equip.aa >= 9) {
+      medHighAaGunCount += 1;
+    }
 
     if (isHa) {
       haCount += 1;
@@ -536,6 +561,31 @@ export function detectAaciTypes(spec: AaciShipSpec): number[] {
     }
   }
 
+  // Isuzu Kai Ni AACI (#14, #15)
+  if (masterId === ISUZU_KAI_NI_ID) {
+    if (haCount >= 1 && aaGunCount >= 1 && airRadarCount >= 1) {
+      detected.add(14);
+    }
+    if (haCount >= 1 && aaGunCount >= 1) {
+      detected.add(15);
+    }
+  }
+
+  // Kasumi Kai Ni B / Yuubari Kai Ni AACI (#16, #17)
+  if (masterId === KASUMI_KAI_NI_B_ID || masterId === YUUBARI_KAI_NI_ID) {
+    if (haCount >= 1 && aaGunCount >= 1 && airRadarCount >= 1) {
+      detected.add(16);
+    }
+    if (masterId === KASUMI_KAI_NI_B_ID && haCount >= 1 && aaGunCount >= 1) {
+      detected.add(17);
+    }
+  }
+
+  // Yura Kai Ni AACI (#21)
+  if (masterId === YURA_KAI_NI_ID && haCount >= 1 && airRadarCount >= 1) {
+    detected.add(21);
+  }
+
   // Fletcher-class AACI (#34, #35, #36, #37)
   if (shipClass === FLETCHER_CLASS_ID) {
     if (builtInHaCount >= 2) {
@@ -549,6 +599,30 @@ export function detectAaciTypes(spec: AaciShipSpec): number[] {
     }
     if (haCount >= 2) {
       detected.add(37);
+    }
+  }
+
+  // Atlanta-class AACI (#38, #39, #40, #41)
+  if (shipClass === ATLANTA_CLASS_ID) {
+    if (hasAnyEquipMasterId) {
+      const totalAtlantaDp = atlantaDpGfcsCount + atlantaDpCount;
+      if (atlantaDpGfcsCount >= 2) {
+        detected.add(38);
+      }
+      if (atlantaDpGfcsCount >= 1 && atlantaDpCount >= 1) {
+        detected.add(39);
+      }
+      if (gfcsMk37Count >= 1 && totalAtlantaDp >= 2) {
+        detected.add(40);
+      }
+      if (totalAtlantaDp >= 2) {
+        detected.add(41);
+      }
+    } else if (haCount >= 2 || medHighAaGunCount >= 2) {
+      if (airRadarCount >= 1) {
+        detected.add(40);
+      }
+      detected.add(41);
     }
   }
 

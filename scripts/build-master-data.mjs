@@ -137,12 +137,33 @@ function compileShips(rawShipData, shipTranslations, stypeLookup) {
 
     if (raw.alwaysOASW === true) entry.alwaysOASW = true;
     if (raw.canOASW === true) entry.canOASW = true;
+    if (raw.hasBuiltInFD === true) entry.hasBuiltInFD = true;
+    if (raw.canZuiunCI === true) entry.canZuiunCI = true;
+
+    const excludeEquip = sanitizeSlotTypeMap(raw.excludeEquip);
+    if (excludeEquip) entry.excludeEquip = excludeEquip;
+
+    const onlyEquip = sanitizeSlotTypeMap(raw.onlyEquip);
+    if (onlyEquip) entry.onlyEquip = onlyEquip;
 
     ships.push(entry);
   }
 
   ships.sort((a, b) => a.id - b.id);
   return ships;
+}
+
+function sanitizeSlotTypeMap(rawMap) {
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return null;
+  const cleaned = {};
+  for (const [slotKey, val] of Object.entries(rawMap)) {
+    if (!Array.isArray(val)) continue;
+    const ids = val.filter((n) => typeof n === 'number' && Number.isInteger(n) && n > 0);
+    if (ids.length > 0) {
+      cleaned[slotKey] = ids;
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
 function compileEquipment(rawEqData, rawEqTypeData, itemTranslations) {
@@ -159,14 +180,25 @@ function compileEquipment(rawEqData, rawEqTypeData, itemTranslations) {
     const name = resolveName(raw.name, nameJP, itemTranslations, `Equipment #${id}`);
     const eqType = typeMeta[raw.type] && typeof typeMeta[raw.type] === 'object' ? typeMeta[raw.type] : {};
 
+    const btype = raw.btype != null ? toNumber(raw.btype, 0) : toNumber(eqType.btype, 0);
+    let atype = raw.atype != null ? toNumber(raw.atype, 0) : 0;
+    if (raw.btype == null && eqType.btype) {
+      if (btype === 4 && toNumber(raw.AA, 0) >= 2) atype = 6; // A_AIRRADAR
+    }
+    if (raw.atype == null && eqType.atype) {
+      atype = toNumber(eqType.atype, 0);
+      if (raw.image === 16) atype = 1; // A_HAGUN
+      if (atype === 1 && toNumber(raw.AA, 0) >= 8) atype = 3; // A_HAFD
+    }
+
     const entry = {
       id,
       name,
       nameJP,
       type: raw.type,
       typeName: typeof eqType.name === 'string' ? eqType.name : '',
-      btype: toNumber(raw.btype, toNumber(eqType.btype, 0)),
-      atype: toNumber(raw.atype, toNumber(eqType.atype, 0)),
+      btype,
+      atype,
       isAbyssal: id >= 1500,
       fp: toNumber(raw.FP, 0),
       tp: toNumber(raw.TP, 0),
@@ -181,6 +213,13 @@ function compileEquipment(rawEqData, rawEqTypeData, itemTranslations) {
     };
 
     if (raw.isFighterBomber === true) entry.isFighterBomber = true;
+    if (raw.isDCProjector === true) entry.isDCProjector = true;
+    if (raw.isDCOnly === true) entry.isDCOnly = true;
+    if (raw.isconcentrated === true || (atype === 7 && toNumber(raw.AA, 0) >= 9)) {
+      entry.isConcentratedAa = true;
+    }
+    if (raw.isnightscout === true) entry.isNightScout = true;
+    if (raw.noRedT === true) entry.noRedT = true;
 
     equipment.push(entry);
   }

@@ -501,6 +501,74 @@ export async function optimizeFleetForMap(
       });
     }
 
+    // 4. Hybrid-OASW toggle on pre-boss sub-node maps (not sub-boss maps)
+    const mapDef = getMapRouting(mapId);
+    const activePhase = constraints?.phase ?? meta.archetype.phase;
+    const isSubBoss = mapId === '1-5' || mapId === '7-1' || (mapId === '7-2' && activePhase === 1);
+    const hasSubNode = Object.values(mapDef.nodes).some((n) => n.kind === 'sub');
+    if (hasSubNode && !isSubBoss) {
+      const aswIdx = baseShips.findIndex(
+        (s) =>
+          (s.masterShip.type === 'DD' || s.masterShip.type === 'CL') &&
+          (s.role === 'shelling' || s.role === 'oasw') &&
+          (s.masterShip.alwaysOASW === true || s.masterShip.asw + s.ownedShip.aswMod >= 75),
+      );
+      if (aswIdx >= 0) {
+        const altRole: ShipRole = baseShips[aswIdx].role === 'oasw' ? 'shelling' : 'oasw';
+        const toggled = baseShips.map((s, idx) =>
+          idx === aswIdx ? { ...s, role: altRole } : s,
+        );
+        const toggledPlan = solveFleetEquipment({
+          mapId,
+          archetype: meta.archetype,
+          ships: toggled,
+          ownedEquipment: arsenal.equipment,
+          catalog: masterCatalog,
+          hqLevel: arsenal.hqLevel,
+          targetAirPower: meta.airTargets.asTarget,
+          constraints,
+        });
+        mutations.push({
+          kind: 'gear-swap',
+          description: `Toggle hybrid ASW on ${baseShips[aswIdx].masterShip.name} -> ${altRole}`,
+          candidate: finalizeMutation(toggledPlan, `asw-${altRole}`),
+        });
+      }
+    }
+
+    // 5. AACI toggle on air-threat maps for Akizuki/Fletcher/Atlanta/Maya K2
+    const hasAirThreat =
+      meta.airTargets.asTarget > 0 ||
+      Object.values(mapDef.nodes).some((n) => n.kind === 'air-raid' || n.kind === 'air-battle');
+    if (hasAirThreat) {
+      const aaciIdx = baseShips.findIndex((s) => {
+        const sc = s.masterShip.sclass;
+        const isSpec = sc === 54 || sc === 91 || sc === 99 || s.masterShip.id === 428;
+        return isSpec && (s.role === 'aaci' || s.role === 'shelling');
+      });
+      if (aaciIdx >= 0) {
+        const altRole: ShipRole = baseShips[aaciIdx].role === 'aaci' ? 'shelling' : 'aaci';
+        const toggled = baseShips.map((s, idx) =>
+          idx === aaciIdx ? { ...s, role: altRole } : s,
+        );
+        const toggledPlan = solveFleetEquipment({
+          mapId,
+          archetype: meta.archetype,
+          ships: toggled,
+          ownedEquipment: arsenal.equipment,
+          catalog: masterCatalog,
+          hqLevel: arsenal.hqLevel,
+          targetAirPower: meta.airTargets.asTarget,
+          constraints,
+        });
+        mutations.push({
+          kind: 'gear-swap',
+          description: `Toggle AACI on ${baseShips[aaciIdx].masterShip.name} -> ${altRole}`,
+          candidate: finalizeMutation(toggledPlan, `aaci-${altRole}`),
+        });
+      }
+    }
+
     return mutations;
   };
 

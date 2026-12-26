@@ -522,4 +522,116 @@ describe('detectAaciTypes', () => {
     });
     expect(none).toEqual([]);
   });
+
+  it('detects Atlanta-class (#38-#41), Isuzu K2 (#14/#15), Kasumi K2B (#16/#17), Yura K2 (#21), and Heywood/Leary unconditional OASW', () => {
+    expect(
+      canPerformOasw({
+        shipType: 'DD',
+        masterId: 726,
+        displayedAsw: 60,
+        hasSonar: false,
+      }),
+    ).toBe(true);
+    expect(
+      canPerformOasw({
+        shipType: 'DD',
+        masterId: 737,
+        displayedAsw: 60,
+        hasSonar: false,
+      }),
+    ).toBe(true);
+
+    // Atlanta with 363 + 362 -> #39 and #41
+    const atlanta39 = detectAaciTypes({
+      shipClass: 99,
+      masterId: 696,
+      equips: [
+        { masterId: 363, equipType: 2, aa: 11, isHighAngle: true, isAafd: true },
+        { masterId: 362, equipType: 2, aa: 9, isHighAngle: true, isAafd: true },
+      ],
+    });
+    expect(atlanta39).toContain(39);
+    expect(atlanta39).toContain(41);
+
+    // Atlanta with 2x 362 + 307 GFCS Mk.37 -> #40 and #41
+    const atlanta40 = detectAaciTypes({
+      shipClass: 99,
+      masterId: 696,
+      equips: [
+        { masterId: 362, equipType: 2, aa: 9, isHighAngle: true, isAafd: true },
+        { masterId: 362, equipType: 2, aa: 9, isHighAngle: true, isAafd: true },
+        { masterId: 307, equipType: 12, aa: 7, isAirRadar: true },
+      ],
+    });
+    expect(atlanta40).toContain(40);
+    expect(atlanta40).toContain(41);
+
+    // Atlanta with 2x 363 -> #38
+    const atlanta38 = detectAaciTypes({
+      shipClass: 99,
+      masterId: 696,
+      equips: [
+        { masterId: 363, equipType: 2, aa: 11, isHighAngle: true, isAafd: true },
+        { masterId: 363, equipType: 2, aa: 11, isHighAngle: true, isAafd: true },
+      ],
+    });
+    expect(atlanta38).toContain(38);
+
+    // Atlanta fallback without masterId
+    const atlantaFallback = detectAaciTypes({
+      shipClass: 99,
+      equips: [
+        { equipType: 2, aa: 9, isHighAngle: true },
+        { equipType: 2, aa: 9, isHighAngle: true },
+        { equipType: 12, aa: 4, isAirRadar: true },
+      ],
+    });
+    expect(atlantaFallback).toContain(40);
+    expect(atlantaFallback).toContain(41);
+
+    // Isuzu K2 (#14/#15)
+    expect(
+      detectAaciTypes({
+        masterId: 141,
+        equips: [
+          { equipType: EQUIP_TYPE.MAIN_GUN_SMALL, aa: 6, isHighAngle: true },
+          { equipType: EQUIP_TYPE.AA_GUN, aa: 6 },
+          { equipType: EQUIP_TYPE.SMALL_RADAR, aa: 4, isAirRadar: true },
+        ],
+      }),
+    ).toEqual(expect.arrayContaining([14, 15]));
+
+    // Kasumi K2B (#16/#17) and Yuubari K2 (#16)
+    expect(
+      detectAaciTypes({
+        masterId: 470,
+        equips: [
+          { equipType: EQUIP_TYPE.MAIN_GUN_SMALL, aa: 6, isHighAngle: true },
+          { equipType: EQUIP_TYPE.AA_GUN, aa: 6 },
+          { equipType: EQUIP_TYPE.SMALL_RADAR, aa: 4, isAirRadar: true },
+        ],
+      }),
+    ).toEqual(expect.arrayContaining([16, 17]));
+    expect(
+      detectAaciTypes({
+        masterId: 622,
+        equips: [
+          { equipType: EQUIP_TYPE.MAIN_GUN_SMALL, aa: 6, isHighAngle: true },
+          { equipType: EQUIP_TYPE.AA_GUN, aa: 6 },
+          { equipType: EQUIP_TYPE.SMALL_RADAR, aa: 4, isAirRadar: true },
+        ],
+      }),
+    ).toContain(16);
+
+    // Yura K2 (#21)
+    expect(
+      detectAaciTypes({
+        masterId: 488,
+        equips: [
+          { equipType: EQUIP_TYPE.SECONDARY_GUN, aa: 6, isHighAngle: true },
+          { equipType: EQUIP_TYPE.SMALL_RADAR, aa: 4, isAirRadar: true },
+        ],
+      }),
+    ).toContain(21);
+  });
 });

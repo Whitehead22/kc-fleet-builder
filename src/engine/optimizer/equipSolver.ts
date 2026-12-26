@@ -5,6 +5,13 @@
  * candidate fleet over a strict unique-item inventory pool: once an equipment
  * instance is assigned to a main slot or exSlot, it is removed from the pool
  * so zero duplicate `instanceId`s can ever occur.
+ *
+ * Pass ordering (Phase 8):
+ *   1. Routing gear (speed boost, drums, required surface radars)
+ *   2. Adaptive Air Power (carriers + Ise/Hyuuga K2 first, then SPF respecting core slots)
+ *   3. Combat roles & core loadouts (full/hybrid OASW, AACI, Midget Subs, CV/Surface DA+AS)
+ *   4. e33 LoS margin (after AS recons & bombers are placed, max 1 radar per ship)
+ *   5. Filler slots & Reinforcement Expansions (strict caps, no duplicate radars/midget subs)
  */
 
 import type { MasterDataCatalog, MasterEquipment, MasterShip } from '../../data/masterData';
@@ -64,6 +71,7 @@ const EQ_TYPE = {
   DRUM: 30,
   SUB_TORPEDO: 32,
   STAR_SHELL: 33,
+  AVIATION_PERSONNEL: 35,
   AAFD: 36,
   MAIN_GUN_XL: 38,
   SKILLED_LOOKOUT: 39,
@@ -86,6 +94,7 @@ const ATYPE = {
   AAFD: 2,
   HA_GUN_BUILT_IN_AAFD: 3,
   AIR_RADAR: 6,
+  AA_GUN: 7,
 } as const;
 
 const SUB_TYPES = new Set(['SS', 'SSV']);
@@ -109,7 +118,6 @@ const DEPTH_CHARGE_SHIPS = new Set(['DD', 'DE', 'CL', 'CLT', 'CT', 'AV', 'AO', '
 const AUTOGYRO_SHIPS = new Set(['CVL', 'BBV', 'CAV', 'AV', 'LHA', 'AO']);
 const DRUM_SHIPS = new Set(['DD', 'CL', 'CAV', 'AV', 'LHA', 'AO']);
 const LANDING_CRAFT_SHIPS = new Set(['DD', 'CL', 'CAV', 'BBV', 'AV', 'LHA', 'AO', 'SS', 'SSV']);
-const MIDGET_SUB_SHIPS = new Set(['CLT', 'AV', 'SS', 'SSV']);
 const BULGE_M_SHIPS = new Set(['CA', 'CAV', 'CL', 'CVL', 'AV', 'AR', 'AS', 'LHA']);
 const BULGE_L_SHIPS = new Set(['BB', 'FBB', 'BBV', 'CV', 'CVB']);
 const TYPE3_SHELL_SHIPS = new Set(['BB', 'FBB', 'BBV', 'CA', 'CAV']);
@@ -122,17 +130,40 @@ const SPF_CAPABLE_SHIP_IDS = new Set([541, 573, 546, 911, 916, 488, 547, 652, 66
 const SEABOMBER_CAPABLE_TYPES = new Set(['BBV', 'CAV', 'AV', 'SSV']);
 const SEABOMBER_CAPABLE_SHIP_IDS = new Set([488, 547, 652, 668, 496, 361]);
 
-const MIDGET_SUB_CAPABLE_SHIP_IDS = new Set([200, 488, 623, 668, 657, 506]);
+/** Exact Midget Sub rules (Dec 2026 wikiwiki.jp/kancolle/甲標的 甲型). */
+const MIDGET_SUB_EXCLUDED_AV_IDS = new Set([445, 450, 491, 372]);
+const MIDGET_SUB_EXCLUDED_SUB_IDS = new Set([539, 605, 530]);
+const MIDGET_SUB_CAPABLE_SHIP_IDS = new Set([200, 488, 750, 623, 657, 668, 751, 506, 507, 753]);
+
+/** Destroyers allowed to carry Large Radars (type 13). */
+const LARGE_RADAR_DD_SCLASSES = new Set([54]);
+const LARGE_RADAR_DD_IDS = new Set([470, 961, 1035, 1040, 395, 967]);
+
+/** Ships allowed to carry Large Radar II (type 93) in ExSlot. */
+const EX_LARGE_RADAR_II_IDS = new Set([148, 546, 911, 916, 541, 573, 553, 554]);
 
 const EX_RADAR_SCLASSES = new Set([54, 91, 99]);
 const EX_RADAR_SHIP_IDS = new Set([
   145, 961, 464, 470, 656, 428, 541, 573, 546, 911, 916,
-  553, 554, 591, 592, 593, 694, 501, 506, 663, 668, 662,
-  622, 623, 624, 200, 488,
+  553, 554, 591, 592, 593, 694, 501, 506, 507, 663, 668, 662,
+  622, 623, 624, 200, 488, 750, 751, 963, 968, 1035, 1040,
 ]);
 
+/** Exotic Kai Ni+ special ship sets. */
+const ISE_HYUUGA_K2_IDS = new Set([553, 554]);
+const YUUBARI_K2_IDS = new Set([622, 623, 624]);
+const EX_8CM_HA_IDS = new Set([66, 220, 475]);
+const EX_8CM_HA_SHIP_IDS = new Set([488, 750, 501, 502, 503, 504, 506, 507]);
+const EX_8CM_HA_SHIP_TYPES = new Set(['CT', 'AR', 'AS']);
+const EX_DECK_PERSONNEL_IDS = new Set([402, 477, 478]);
+
+const ATLANTA_DP_GFCS_ID = 363;
+const ATLANTA_DP_ID = 362;
+const GFCS_MK37_ID = 307;
+const FLETCHER_PREFERRED_HA_IDS = new Set([308, 313, 284]);
+
 const INSTALLATION_MAPS = new Set<MapId>(['4-5', '6-4', '7-5']);
-const PURE_DEPTH_CHARGE_IDS = new Set([226, 227, 377, 439]);
+const LEGACY_PURE_DC_IDS = new Set([226, 227, 378, 439, 488]);
 
 const AIRCRAFT_EQUIP_TYPES = new Set<number>([
   EQ_TYPE.FIGHTER,
@@ -180,7 +211,7 @@ interface MutableShipState {
 }
 
 // ---------------------------------------------------------------------------
-// Equipment Classification Helpers
+// Equipment & Ship Classification Helpers
 // ---------------------------------------------------------------------------
 
 function normalizeShipType(type: string): string {
@@ -192,6 +223,23 @@ function normalizeShipSpeed(speed: number): ShipSpeed {
   if (speed >= 15) return 15;
   if (speed >= 10) return 10;
   return 5;
+}
+
+function canEquipMidgetSub(masterShip: MasterShip): boolean {
+  const stype = normalizeShipType(masterShip.type);
+  if (stype === 'CLT') return true;
+  if (stype === 'AV') return !MIDGET_SUB_EXCLUDED_AV_IDS.has(masterShip.id);
+  if (SUB_TYPES.has(stype)) return !MIDGET_SUB_EXCLUDED_SUB_IDS.has(masterShip.id);
+  return MIDGET_SUB_CAPABLE_SHIP_IDS.has(masterShip.id);
+}
+
+function canEquipEx8cmHa(masterShip: MasterShip): boolean {
+  const stype = normalizeShipType(masterShip.type);
+  return (
+    masterShip.sclass === 41 ||
+    EX_8CM_HA_SHIP_IDS.has(masterShip.id) ||
+    EX_8CM_HA_SHIP_TYPES.has(stype)
+  );
 }
 
 function isTurbine(equip: MasterEquipment): boolean {
@@ -223,6 +271,10 @@ function isRadar(equip: MasterEquipment): boolean {
   );
 }
 
+function isAnyRadar(equip: MasterEquipment): boolean {
+  return isRadar(equip) || equip.type === EQ_TYPE.SUB_RADAR;
+}
+
 function isSurfaceRadar(equip: MasterEquipment): boolean {
   return isRadar(equip) && equip.los >= 5;
 }
@@ -233,15 +285,15 @@ function isAirRadar(equip: MasterEquipment): boolean {
 
 function isHighAngleGun(equip: MasterEquipment): boolean {
   return (
-    equip.type === EQ_TYPE.MAIN_GUN_S_AA ||
-    equip.type === EQ_TYPE.SEC_GUN_AA ||
     equip.atype === ATYPE.HA_GUN ||
-    equip.atype === ATYPE.HA_GUN_BUILT_IN_AAFD
+    equip.atype === ATYPE.HA_GUN_BUILT_IN_AAFD ||
+    equip.type === EQ_TYPE.MAIN_GUN_S_AA ||
+    equip.type === EQ_TYPE.SEC_GUN_AA
   );
 }
 
 function isBuiltInAafdHaGun(equip: MasterEquipment): boolean {
-  return isHighAngleGun(equip) && equip.atype === ATYPE.HA_GUN_BUILT_IN_AAFD;
+  return equip.atype === ATYPE.HA_GUN_BUILT_IN_AAFD;
 }
 
 function isSeparateAafd(equip: MasterEquipment): boolean {
@@ -249,7 +301,11 @@ function isSeparateAafd(equip: MasterEquipment): boolean {
 }
 
 function isConcentratedAaGun(equip: MasterEquipment): boolean {
-  return equip.type === EQ_TYPE.AA_GUN && equip.aa >= 9;
+  return equip.isConcentratedAa === true || (equip.type === EQ_TYPE.AA_GUN && equip.aa >= 9);
+}
+
+function isSmallSonar(equip: MasterEquipment): boolean {
+  return equip.type === EQ_TYPE.SMALL_SONAR;
 }
 
 function isSonar(equip: MasterEquipment): boolean {
@@ -263,15 +319,20 @@ function isDepthCharge(equip: MasterEquipment): boolean {
 function isDepthChargeProjector(equip: MasterEquipment): boolean {
   return (
     equip.type === EQ_TYPE.DEPTH_CHARGE &&
-    equip.btype !== 13 &&
-    !PURE_DEPTH_CHARGE_IDS.has(equip.id)
+    (equip.isDCProjector === true ||
+      (equip.isDCProjector === undefined &&
+        equip.isDCOnly !== true &&
+        equip.btype !== 13 &&
+        !LEGACY_PURE_DC_IDS.has(equip.id) &&
+        equip.id !== 346 &&
+        equip.id !== 347))
   );
 }
 
 function isPureDepthCharge(equip: MasterEquipment): boolean {
   return (
     equip.type === EQ_TYPE.DEPTH_CHARGE &&
-    (equip.btype === 13 || PURE_DEPTH_CHARGE_IDS.has(equip.id))
+    (equip.isDCOnly === true || equip.btype === 13 || LEGACY_PURE_DC_IDS.has(equip.id))
   );
 }
 
@@ -308,10 +369,16 @@ function isCarrierRecon(equip: MasterEquipment): boolean {
 
 function isSaiun(equip: MasterEquipment): boolean {
   return (
+    equip.noRedT === true ||
     equip.id === 54 ||
-    equip.id === 209 ||
+    equip.id === 212 ||
+    equip.id === 273 ||
     equip.name.toLowerCase().includes('saiun')
   );
+}
+
+function isNightScout(equip: MasterEquipment): boolean {
+  return equip.isNightScout === true || equip.id === 102 || equip.name.toLowerCase().includes('night recon');
 }
 
 function isSeaplaneRecon(equip: MasterEquipment): boolean {
@@ -320,6 +387,10 @@ function isSeaplaneRecon(equip: MasterEquipment): boolean {
 
 function isTorpedo(equip: MasterEquipment): boolean {
   return equip.type === EQ_TYPE.TORPEDO || equip.type === EQ_TYPE.SUB_TORPEDO;
+}
+
+function isSearchlight(equip: MasterEquipment): boolean {
+  return equip.type === EQ_TYPE.SEARCHLIGHT_S || equip.type === EQ_TYPE.SEARCHLIGHT_L;
 }
 
 function calculateEffectiveSpeed(
@@ -393,8 +464,15 @@ export function canShipEquipItem(
           ((masterShip.sclass !== null && EX_RADAR_SCLASSES.has(masterShip.sclass)) ||
             EX_RADAR_SHIP_IDS.has(masterShip.id))
         );
+      case EQ_TYPE.LARGE_RADAR_II:
+        return EX_LARGE_RADAR_II_IDS.has(masterShip.id);
       case EQ_TYPE.SUB_RADAR:
         return isSub;
+      case EQ_TYPE.SEC_GUN:
+      case EQ_TYPE.SEC_GUN_AA:
+        return EX_8CM_HA_IDS.has(equip.id) && canEquipEx8cmHa(masterShip);
+      case EQ_TYPE.AVIATION_PERSONNEL:
+        return CARRIER_TYPES.has(stype) && EX_DECK_PERSONNEL_IDS.has(equip.id);
       default:
         return false;
     }
@@ -412,6 +490,7 @@ export function canShipEquipItem(
       return BB_TYPES.has(stype);
     case EQ_TYPE.SEC_GUN:
     case EQ_TYPE.SEC_GUN_AA:
+      if (YUUBARI_K2_IDS.has(masterShip.id)) return false;
       return SEC_GUN_SHIPS.has(stype);
     case EQ_TYPE.TORPEDO:
       return TORPEDO_SHIPS.has(stype);
@@ -419,6 +498,7 @@ export function canShipEquipItem(
       return isSub;
     case EQ_TYPE.FIGHTER:
     case EQ_TYPE.DIVE_BOMBER:
+      return CARRIER_TYPES.has(stype) || ISE_HYUUGA_K2_IDS.has(masterShip.id);
     case EQ_TYPE.TORP_BOMBER:
     case EQ_TYPE.CARRIER_RECON:
     case EQ_TYPE.CARRIER_RECON_II:
@@ -426,16 +506,24 @@ export function canShipEquipItem(
     case EQ_TYPE.JET_BOMBER:
       return stype === 'CVB' || stype === 'CV';
     case EQ_TYPE.RECON_SEAPLANE:
+      if (YUUBARI_K2_IDS.has(masterShip.id)) return false;
       return SEAPLANE_SHIPS.has(stype);
     case EQ_TYPE.SEAPLANE_BOMBER:
+      if (YUUBARI_K2_IDS.has(masterShip.id)) return false;
       return SEABOMBER_CAPABLE_TYPES.has(stype) || SEABOMBER_CAPABLE_SHIP_IDS.has(masterShip.id);
     case EQ_TYPE.SEAPLANE_FIGHTER:
+      if (YUUBARI_K2_IDS.has(masterShip.id)) return false;
       return SPF_CAPABLE_TYPES.has(stype) || SPF_CAPABLE_SHIP_IDS.has(masterShip.id);
     case EQ_TYPE.SMALL_RADAR:
       return !isSub;
     case EQ_TYPE.LARGE_RADAR:
+      return (
+        (LARGE_RADAR_SHIPS.has(stype) && masterShip.id !== 623) ||
+        (masterShip.sclass !== null && LARGE_RADAR_DD_SCLASSES.has(masterShip.sclass)) ||
+        LARGE_RADAR_DD_IDS.has(masterShip.id)
+      );
     case EQ_TYPE.LARGE_RADAR_II:
-      return LARGE_RADAR_SHIPS.has(stype);
+      return BB_TYPES.has(stype);
     case EQ_TYPE.SUB_RADAR:
       return isSub;
     case EQ_TYPE.SMALL_SONAR:
@@ -451,6 +539,13 @@ export function canShipEquipItem(
     case EQ_TYPE.AAFD:
     case EQ_TYPE.SKILLED_LOOKOUT:
       return !isSub;
+    case EQ_TYPE.AVIATION_PERSONNEL:
+      return (
+        CARRIER_TYPES.has(stype) ||
+        ISE_HYUUGA_K2_IDS.has(masterShip.id) ||
+        stype === 'CAV' ||
+        stype === 'AV'
+      );
     case EQ_TYPE.AP_SHELL:
       return BB_TYPES.has(stype);
     case EQ_TYPE.TYPE3_SHELL:
@@ -465,7 +560,7 @@ export function canShipEquipItem(
     case EQ_TYPE.RATION:
       return true;
     case EQ_TYPE.MIDGET_SUB:
-      return MIDGET_SUB_SHIPS.has(stype) || MIDGET_SUB_CAPABLE_SHIP_IDS.has(masterShip.id);
+      return canEquipMidgetSub(masterShip);
     case EQ_TYPE.BULGE_M:
       return BULGE_M_SHIPS.has(stype);
     case EQ_TYPE.BULGE_L:
@@ -479,6 +574,22 @@ export function canShipEquipItem(
     default:
       return false;
   }
+}
+
+function violatesSlotRestriction(
+  masterShip: MasterShip,
+  slotIdx: number,
+  equipType: number,
+): boolean {
+  const slotKey = String(slotIdx + 1);
+  if (masterShip.excludeEquip?.[slotKey]?.includes(equipType)) {
+    return true;
+  }
+  const onlyList = masterShip.onlyEquip?.[slotKey];
+  if (onlyList && !onlyList.includes(equipType)) {
+    return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -590,7 +701,7 @@ class UniqueEquipmentPool {
   }
 
   /**
-   * Returns a previously taken item back to the pool (used for rollback).
+   * Returns a previously taken item back to the pool (used for rollback / upgrades).
    */
   release(entry: PoolEntry): void {
     this.available.set(entry.owned.instanceId, entry);
@@ -719,6 +830,7 @@ function getShipDisplayedAswAndOasw(ship: MutableShipState): {
 function getShipAaciTypes(ship: MutableShipState): number[] {
   const entries = getAllEquippedEntries(ship);
   const equips: AaciEquipSpec[] = entries.map(({ master }) => ({
+    masterId: master.id,
     equipType: master.type,
     aa: master.aa,
     isHighAngle: isHighAngleGun(master),
@@ -768,8 +880,13 @@ function canEquipInMainSlot(
   equip: MasterEquipment,
 ): boolean {
   if (!canShipEquipItem(ship.masterShip, equip, false)) return false;
+  if (violatesSlotRestriction(ship.masterShip, slotIdx, equip.type)) return false;
   if (isAircraftEquipment(equip) && getSlotSize(ship, slotIdx) <= 0) return false;
   return true;
+}
+
+function countShipRadars(ship: MutableShipState): number {
+  return getAllEquippedEntries(ship).filter((e) => isAnyRadar(e.master)).length;
 }
 
 function countFleetSaiun(states: readonly MutableShipState[]): number {
@@ -777,6 +894,36 @@ function countFleetSaiun(states: readonly MutableShipState[]): number {
   for (const ship of states) {
     for (const entry of getAllEquippedEntries(ship)) {
       if (isSaiun(entry.master)) count += 1;
+    }
+  }
+  return count;
+}
+
+function countFleetNightScouts(states: readonly MutableShipState[]): number {
+  let count = 0;
+  for (const ship of states) {
+    for (const entry of getAllEquippedEntries(ship)) {
+      if (isNightScout(entry.master)) count += 1;
+    }
+  }
+  return count;
+}
+
+function countFleetStarShells(states: readonly MutableShipState[]): number {
+  let count = 0;
+  for (const ship of states) {
+    for (const entry of getAllEquippedEntries(ship)) {
+      if (entry.master.type === EQ_TYPE.STAR_SHELL) count += 1;
+    }
+  }
+  return count;
+}
+
+function countFleetSearchlights(states: readonly MutableShipState[]): number {
+  let count = 0;
+  for (const ship of states) {
+    for (const entry of getAllEquippedEntries(ship)) {
+      if (isSearchlight(entry.master)) count += 1;
     }
   }
   return count;
@@ -805,6 +952,23 @@ function countOpenPlaneSlots(ship: MutableShipState): number {
     if (ship.slots[i] === null && getSlotSize(ship, i) > 0) count += 1;
   }
   return count;
+}
+
+function isSubBossMap(mapId: MapId, phase?: number): boolean {
+  return mapId === '1-5' || mapId === '7-1' || (mapId === '7-2' && phase === 1);
+}
+
+function hasSubNodesOnMap(mapId: MapId): boolean {
+  const def = ALL_MAP_ROUTING[mapId];
+  if (!def) return false;
+  return Object.values(def.nodes).some((n) => n.kind === 'sub');
+}
+
+function hasAirThreatOnMap(mapId: MapId, targetAirPower: number): boolean {
+  if (targetAirPower > 0) return true;
+  const def = ALL_MAP_ROUTING[mapId];
+  if (!def) return false;
+  return Object.values(def.nodes).some((n) => n.kind === 'air-raid' || n.kind === 'air-battle');
 }
 
 function equipInSlot(
@@ -859,7 +1023,7 @@ function equipCarrierReconInSmallestSlot(
 }
 
 // ---------------------------------------------------------------------------
-// Pass 1: Routing Gear (Speed Boost, Drums, Surface Radars)
+// Pass 1: Routing Gear (Speed Boost, Drums, Required Surface Radars)
 // ---------------------------------------------------------------------------
 
 function runPass1RoutingGear(
@@ -888,11 +1052,15 @@ function runPass1RoutingGear(
       );
 
       if (turbine) {
-        if (ship.ownedShip.hasExSlot && ship.exSlot === null && canShipEquipItem(ship.masterShip, turbine.master, true)) {
+        if (
+          ship.ownedShip.hasExSlot &&
+          ship.exSlot === null &&
+          canShipEquipItem(ship.masterShip, turbine.master, true)
+        ) {
           placed.push({ slot: 'ex', entry: equipInSlot(pool, ship, 'ex', turbine.owned.instanceId) });
         } else {
           const openSlots = getOpenMainSlotIndices(ship, 'last');
-          if (openSlots.length > 0) {
+          if (openSlots.length > 0 && canEquipInMainSlot(ship, openSlots[0], turbine.master)) {
             placed.push({
               slot: openSlots[0],
               entry: equipInSlot(pool, ship, openSlots[0], turbine.owned.instanceId),
@@ -922,10 +1090,11 @@ function runPass1RoutingGear(
             placed.push({ slot: 'ex', entry: equipInSlot(pool, ship, 'ex', boiler.owned.instanceId) });
           } else {
             const openSlots = getOpenMainSlotIndices(ship, 'last');
-            if (openSlots.length === 0) break;
+            const legalSlot = openSlots.find((idx) => canEquipInMainSlot(ship, idx, boiler.master));
+            if (legalSlot === undefined) break;
             placed.push({
-              slot: openSlots[0],
-              entry: equipInSlot(pool, ship, openSlots[0], boiler.owned.instanceId),
+              slot: legalSlot,
+              entry: equipInSlot(pool, ship, legalSlot, boiler.owned.instanceId),
             });
           }
         }
@@ -952,31 +1121,29 @@ function runPass1RoutingGear(
   const minDrums = archetype.minDrums ?? 0;
   if (minDrums > 0) {
     let equippedDrums = 0;
-    // Order ships: transport role first, then DD/CL/CAV/AV
     const drumShipOrder = [...states].sort((a, b) => {
       const aTrans = a.role === 'transport' ? 0 : 1;
       const bTrans = b.role === 'transport' ? 0 : 1;
       return aTrans - bTrans || a.index - b.index;
     });
 
-    // Spread drums across ships round-robin to maximize both totalDrums and shipsWithDrums
     let progress = true;
     while (equippedDrums < minDrums && progress) {
       progress = false;
       for (const ship of drumShipOrder) {
         if (equippedDrums >= minDrums) break;
         const openSlots = getOpenMainSlotIndices(ship, 'last');
-        if (openSlots.length === 0) continue;
-
         const drum = pool.findBest(
           (e) =>
             e.master.type === EQ_TYPE.DRUM &&
-            canShipEquipItem(ship.masterShip, e.master, false),
+            openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
           (e) => e.owned.instanceId * -1,
         );
         if (!drum) break;
+        const legalSlot = openSlots.find((idx) => canEquipInMainSlot(ship, idx, drum.master));
+        if (legalSlot === undefined) continue;
 
-        equipInSlot(pool, ship, openSlots[0], drum.owned.instanceId);
+        equipInSlot(pool, ship, legalSlot, drum.owned.instanceId);
         equippedDrums += 1;
         progress = true;
       }
@@ -987,18 +1154,19 @@ function runPass1RoutingGear(
     }
   }
 
-  // 1c. Required Surface Radars (LOS >= 5)
+  // 1c. Required Surface Radars (LOS >= 5, strictly max 1 radar per ship)
   const minSurfaceRadars = archetype.minSurfaceRadars ?? 0;
   if (minSurfaceRadars > 0) {
     let shipsWithSurfaceRadar = 0;
 
     for (const ship of states) {
       if (shipsWithSurfaceRadar >= minSurfaceRadars) break;
-      const alreadyHas = getAllEquippedEntries(ship).some((e) => isSurfaceRadar(e.master));
-      if (alreadyHas) {
+      const alreadyHasSurface = getAllEquippedEntries(ship).some((e) => isSurfaceRadar(e.master));
+      if (alreadyHasSurface) {
         shipsWithSurfaceRadar += 1;
         continue;
       }
+      if (countShipRadars(ship) >= 1) continue;
 
       // Prefer exSlot if unlocked and small surface radar is available
       if (ship.ownedShip.hasExSlot && ship.exSlot === null) {
@@ -1018,15 +1186,24 @@ function runPass1RoutingGear(
       const openSlots = getOpenMainSlotIndices(ship, 'last');
       if (openSlots.length === 0) continue;
 
+      const isCarrier = CARRIER_TYPES.has(normalizeShipType(ship.masterShip.type));
+      const allowedSlots = isCarrier
+        ? openSlots.filter((idx) => getSlotSize(ship, idx) <= 0)
+        : openSlots;
+      if (allowedSlots.length === 0) continue;
+
       const mainRadar = pool.findBest(
         (e) =>
           isSurfaceRadar(e.master) &&
-          canShipEquipItem(ship.masterShip, e.master, false),
+          allowedSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
         (e) => e.master.fp * 3 + e.master.acc * 2 + e.master.los + e.owned.stars,
       );
       if (mainRadar) {
-        equipInSlot(pool, ship, openSlots[0], mainRadar.owned.instanceId);
-        shipsWithSurfaceRadar += 1;
+        const chosenSlot = allowedSlots.find((idx) => canEquipInMainSlot(ship, idx, mainRadar.master));
+        if (chosenSlot !== undefined) {
+          equipInSlot(pool, ship, chosenSlot, mainRadar.owned.instanceId);
+          shipsWithSurfaceRadar += 1;
+        }
       }
     }
 
@@ -1039,8 +1216,40 @@ function runPass1RoutingGear(
 }
 
 // ---------------------------------------------------------------------------
-// Pass 2: Adaptive Air Power
+// Pass 2: Adaptive Air Power (Carriers/Ise K2 first, then SPF respecting core)
 // ---------------------------------------------------------------------------
+
+function getSurfaceSpfBudget(ship: MutableShipState, hasCarriers: boolean): {
+  reservedCoreSlots: number;
+  maxSpfSlots: number;
+} {
+  const stype = normalizeShipType(ship.masterShip.type);
+  if (stype === 'AV') {
+    return {
+      reservedCoreSlots: canEquipMidgetSub(ship.masterShip) ? 1 : 0,
+      maxSpfSlots: ship.masterShip.slotCount,
+    };
+  }
+  if (BB_TYPES.has(stype)) {
+    return {
+      reservedCoreSlots: 3, // 2 Main Guns + 1 Recon
+      maxSpfSlots: Math.max(0, ship.masterShip.slotCount - 3),
+    };
+  }
+  if (stype === 'CAV') {
+    if (canEquipMidgetSub(ship.masterShip)) {
+      return { reservedCoreSlots: 3, maxSpfSlots: 1 }; // 2 Main Guns + Midget Sub
+    }
+    return { reservedCoreSlots: 2, maxSpfSlots: hasCarriers ? 1 : 2 };
+  }
+  if (stype === 'CL') {
+    return {
+      reservedCoreSlots: canEquipMidgetSub(ship.masterShip) ? 3 : 2,
+      maxSpfSlots: hasCarriers ? 0 : 1,
+    };
+  }
+  return { reservedCoreSlots: 2, maxSpfSlots: 1 };
+}
 
 function runPass2AirPower(
   states: MutableShipState[],
@@ -1050,7 +1259,6 @@ function runPass2AirPower(
 ): void {
   if (targetAirPower <= 0) return;
 
-  // Collect open slots with slotSize > 0 on ships that can equip Fighters or Seaplane Fighters
   interface AirSlotCandidate {
     ship: MutableShipState;
     slotIdx: number;
@@ -1059,14 +1267,16 @@ function runPass2AirPower(
     isCarrierLargestSlot: boolean;
   }
 
-  const candidates: AirSlotCandidate[] = [];
+  const hasCarriers = states.some((s) => CARRIER_TYPES.has(normalizeShipType(s.masterShip.type)));
+
+  // Phase 2a: Carriers (CV/CVB/CVL) + Ise/Hyuuga K2 fighter slots (slots 3-5)
+  const fighterCandidates: AirSlotCandidate[] = [];
   for (const ship of states) {
     const stype = normalizeShipType(ship.masterShip.type);
     const isCarrier = CARRIER_TYPES.has(stype);
-    const isSpfCapable = SPF_CAPABLE_TYPES.has(stype) || SPF_CAPABLE_SHIP_IDS.has(ship.masterShip.id);
-    if (!isCarrier && !isSpfCapable) continue;
+    const isIseK2 = ISE_HYUUGA_K2_IDS.has(ship.masterShip.id);
+    if (!isCarrier && !isIseK2) continue;
 
-    // Identify the carrier's single largest open non-zero plane slot so it is filled last
     let largestCarrierSlotIdx = -1;
     if (isCarrier) {
       let maxSlotSize = 0;
@@ -1082,9 +1292,10 @@ function runPass2AirPower(
 
     for (let i = 0; i < ship.slots.length; i += 1) {
       if (ship.slots[i] !== null) continue;
+      if (isIseK2 && i < 2) continue; // Reserve slots 1-2 for main guns
       const slotSize = getSlotSize(ship, i);
       if (slotSize <= 0) continue;
-      candidates.push({
+      fighterCandidates.push({
         ship,
         slotIdx: i,
         slotSize,
@@ -1094,17 +1305,7 @@ function runPass2AirPower(
     }
   }
 
-  if (candidates.length === 0) {
-    notes.push(
-      `Skipped air power pass (target ${targetAirPower}): fleet has no carriers or seaplane-fighter-capable ships with plane slots.`,
-    );
-    return;
-  }
-
-  // Sort so smaller/medium slots (and non-carrier SPF-capable ships) fill first;
-  // only use a carrier's largest slot if all smaller fighter slots across the fleet
-  // are filled and fleet fighter power is still below targetAirPower.
-  candidates.sort((a, b) => {
+  fighterCandidates.sort((a, b) => {
     if (a.isCarrierLargestSlot !== b.isCarrierLargestSlot) {
       return a.isCarrierLargestSlot ? 1 : -1;
     }
@@ -1113,13 +1314,12 @@ function runPass2AirPower(
     return a.ship.index - b.ship.index || b.slotIdx - a.slotIdx;
   });
 
-  for (const cand of candidates) {
+  for (const cand of fighterCandidates) {
     if (getFleetFighterPower(states) >= targetAirPower) break;
 
-    const targetType = cand.isCarrier ? EQ_TYPE.FIGHTER : EQ_TYPE.SEAPLANE_FIGHTER;
     const bestFighter = pool.findBest(
       (e) =>
-        e.master.type === targetType &&
+        e.master.type === EQ_TYPE.FIGHTER &&
         canEquipInMainSlot(cand.ship, cand.slotIdx, e.master),
       (e) =>
         calculateSlotFighterPower({
@@ -1133,9 +1333,126 @@ function runPass2AirPower(
         e.master.aa * 5 +
         e.owned.stars,
     );
-
     if (!bestFighter) continue;
     equipInSlot(pool, cand.ship, cand.slotIdx, bestFighter.owned.instanceId);
+  }
+
+  if (getFleetFighterPower(states) >= targetAirPower) return;
+
+  // Phase 2b: Seaplane Fighters (SPF) on SPF-capable surface ships respecting core slots
+  const spfCandidates: Array<{
+    ship: MutableShipState;
+    slotIdx: number;
+    slotSize: number;
+    reservedCoreSlots: number;
+    maxSpfSlots: number;
+  }> = [];
+
+  for (const ship of states) {
+    const stype = normalizeShipType(ship.masterShip.type);
+    if (CARRIER_TYPES.has(stype)) continue;
+    const isSpfCapable = SPF_CAPABLE_TYPES.has(stype) || SPF_CAPABLE_SHIP_IDS.has(ship.masterShip.id);
+    if (!isSpfCapable) continue;
+
+    const { reservedCoreSlots, maxSpfSlots } = getSurfaceSpfBudget(ship, hasCarriers);
+    if (maxSpfSlots <= 0) continue;
+
+    const openMainCount = getOpenMainSlotIndices(ship, 'first').length;
+    if (openMainCount <= reservedCoreSlots) continue;
+
+    for (let i = 0; i < ship.slots.length; i += 1) {
+      if (ship.slots[i] !== null) continue;
+      if (BB_TYPES.has(stype) && i < 2) continue; // Keep BB/FBB/BBV main gun slots clean
+      const slotSize = getSlotSize(ship, i);
+      if (slotSize <= 0) continue;
+      spfCandidates.push({ ship, slotIdx: i, slotSize, reservedCoreSlots, maxSpfSlots });
+    }
+  }
+
+  if (fighterCandidates.length === 0 && spfCandidates.length === 0) {
+    notes.push(
+      `Skipped air power pass (target ${targetAirPower}): fleet has no carriers or seaplane-fighter-capable ships with plane slots.`,
+    );
+    return;
+  }
+
+  // Sort smallest surface slots first (unless AV has larger slots that yield much better FP)
+  spfCandidates.sort((a, b) => {
+    const aAv = normalizeShipType(a.ship.masterShip.type) === 'AV' ? 0 : 1;
+    const bAv = normalizeShipType(b.ship.masterShip.type) === 'AV' ? 0 : 1;
+    return aAv - bAv || b.slotSize - a.slotSize || a.ship.index - b.ship.index || b.slotIdx - a.slotIdx;
+  });
+
+  // On 0-carrier fleets facing very high air targets, skip SPF if unattainable (<45% of target)
+  if (!hasCarriers && targetAirPower > 160 && spfCandidates.length > 0) {
+    const availableSpfs = [...pool.values()]
+      .filter((e) => e.master.type === EQ_TYPE.SEAPLANE_FIGHTER)
+      .sort((a, b) => b.master.aa - a.master.aa || b.owned.ace - a.owned.ace || b.owned.stars - a.owned.stars);
+
+    const simUsedByShip = new Map<number, number>();
+    const simOpenByShip = new Map<number, number>();
+    for (const s of states) {
+      simOpenByShip.set(s.index, getOpenMainSlotIndices(s, 'first').length);
+      simUsedByShip.set(s.index, 0);
+    }
+
+    let potentialFp = getFleetFighterPower(states);
+    let spfIdx = 0;
+    for (const cand of spfCandidates) {
+      if (spfIdx >= availableSpfs.length) break;
+      const used = simUsedByShip.get(cand.ship.index) ?? 0;
+      const openCount = simOpenByShip.get(cand.ship.index) ?? 0;
+      if (used >= cand.maxSpfSlots || openCount - used <= cand.reservedCoreSlots) continue;
+      const spf = availableSpfs[spfIdx]!;
+      if (!canEquipInMainSlot(cand.ship, cand.slotIdx, spf.master)) continue;
+      potentialFp += calculateSlotFighterPower({
+        aa: spf.master.aa,
+        slotSize: cand.slotSize,
+        equipType: spf.master.type,
+        stars: spf.owned.stars,
+        ace: spf.owned.ace,
+      });
+      simUsedByShip.set(cand.ship.index, used + 1);
+      spfIdx += 1;
+    }
+
+    if (potentialFp < Math.floor(targetAirPower * 0.45)) {
+      notes.push(
+        `Skipped SPF allocation (target ${targetAirPower}): max achievable ${potentialFp} is below 45% threshold.`,
+      );
+      return;
+    }
+  }
+
+  const placedSpfByShip = new Map<number, number>();
+  for (const cand of spfCandidates) {
+    if (getFleetFighterPower(states) >= targetAirPower) break;
+
+    const alreadyPlaced = placedSpfByShip.get(cand.ship.index) ?? 0;
+    const openNow = getOpenMainSlotIndices(cand.ship, 'first').length;
+    if (alreadyPlaced >= cand.maxSpfSlots || openNow <= cand.reservedCoreSlots) {
+      continue;
+    }
+
+    const bestSpf = pool.findBest(
+      (e) =>
+        e.master.type === EQ_TYPE.SEAPLANE_FIGHTER &&
+        canEquipInMainSlot(cand.ship, cand.slotIdx, e.master),
+      (e) =>
+        calculateSlotFighterPower({
+          aa: e.master.aa,
+          slotSize: cand.slotSize,
+          equipType: e.master.type,
+          stars: e.owned.stars,
+          ace: e.owned.ace,
+        }) *
+          100 +
+        e.master.aa * 5 +
+        e.owned.stars,
+    );
+    if (!bestSpf) continue;
+    equipInSlot(pool, cand.ship, cand.slotIdx, bestSpf.owned.instanceId);
+    placedSpfByShip.set(cand.ship.index, alreadyPlaced + 1);
   }
 
   const achieved = getFleetFighterPower(states);
@@ -1145,208 +1462,17 @@ function runPass2AirPower(
 }
 
 // ---------------------------------------------------------------------------
-// Pass 3: e33 LoS Margin
+// Pass 3: Combat Roles & Core Loadouts (OASW, AACI, Midget Subs, CV/Surface)
 // ---------------------------------------------------------------------------
 
-function isLosGear(equip: MasterEquipment): boolean {
-  if (equip.los <= 0) return false;
-  return (
-    isSeaplaneRecon(equip) ||
-    isCarrierRecon(equip) ||
-    equip.type === EQ_TYPE.SEAPLANE_BOMBER ||
-    isRadar(equip)
-  );
-}
-
-function estimateSingleEquipLosContribution(entry: PoolEntry, cn: 1 | 2 | 3 | 4): number {
-  const type = entry.master.type;
-  let weight = 0.6;
-  let impFactor = 0;
-
-  if (type === EQ_TYPE.RECON_SEAPLANE) {
-    weight = 1.2;
-    impFactor = 1.2;
-  } else if (type === EQ_TYPE.CARRIER_RECON || type === EQ_TYPE.CARRIER_RECON_II) {
-    weight = 1.0;
-    impFactor = 1.2;
-  } else if (type === EQ_TYPE.SEAPLANE_BOMBER) {
-    weight = 1.1;
-    impFactor = 1.15;
-  } else if (type === EQ_TYPE.SMALL_RADAR) {
-    weight = 0.6;
-    impFactor = 1.25;
-  } else if (type === EQ_TYPE.LARGE_RADAR || type === EQ_TYPE.LARGE_RADAR_II) {
-    weight = 0.6;
-    impFactor = 1.4;
-  }
-
-  return cn * weight * (entry.master.los + impFactor * Math.sqrt(entry.owned.stars));
-}
-
-function runPass3LosMargin(
-  states: MutableShipState[],
+function equipOaswShip(
+  ship: MutableShipState,
   pool: UniqueEquipmentPool,
-  archetype: FleetArchetype,
-  hqLevel: number,
-  notes: string[],
+  mapId: MapId,
+  phase?: number,
 ): void {
-  const req = archetype.losRequirement;
-  if (!req) return;
-
-  const { cn, minLos } = req;
-
-  while (computeFleetLos(states, hqLevel, cn) < minLos) {
-    interface LosMove {
-      ship: MutableShipState;
-      slot: number | 'ex';
-      entry: PoolEntry;
-      score: number;
-    }
-
-    let bestTier1Move: LosMove | null = null;
-    let bestTier2Move: LosMove | null = null;
-
-    const fleetSaiunCount = countFleetSaiun(states);
-
-    for (const ship of states) {
-      const stype = normalizeShipType(ship.masterShip.type);
-      const isCarrier = CARRIER_TYPES.has(stype);
-      const shipEntries = getAllEquippedEntries(ship);
-      const radarCount = shipEntries.filter((x) => isRadar(x.master)).length;
-      const seaplaneReconCount = shipEntries.filter((x) => isSeaplaneRecon(x.master)).length;
-      const seaplaneBomberCount = shipEntries.filter(
-        (x) => x.master.type === EQ_TYPE.SEAPLANE_BOMBER,
-      ).length;
-      const shipCarrierReconCount = countShipCarrierRecons(ship);
-      const canPlaceCarrierReconSafely =
-        !isCarrier || hasBomberEquipped(ship) || countOpenPlaneSlots(ship) > 1;
-
-      // Check exSlot first for eligible small radars
-      if (ship.ownedShip.hasExSlot && ship.exSlot === null) {
-        const exCandidate = pool.findBest(
-          (e) =>
-            isLosGear(e.master) &&
-            !(isSaiun(e.master) && fleetSaiunCount >= 1) &&
-            canShipEquipItem(ship.masterShip, e.master, true),
-          (e) =>
-            estimateSingleEquipLosContribution(e, cn) +
-            (isRadar(e.master) && radarCount === 0 ? 0.1 : 0),
-        );
-        if (exCandidate) {
-          const delta =
-            estimateSingleEquipLosContribution(exCandidate, cn) +
-            (isRadar(exCandidate.master) && radarCount === 0 ? 0.1 : 0);
-          // Slight preference (+0.05) for exSlot so main slots stay open
-          const score = delta + 0.05;
-          if (!bestTier1Move || score > bestTier1Move.score) {
-            bestTier1Move = { ship, slot: 'ex', entry: exCandidate, score };
-          }
-        }
-      }
-
-      // Check open main slots (smallest non-zero plane slot for aircraft, last slot for radars)
-      const openSlots = getOpenMainSlotIndices(ship, 'smallest');
-      if (openSlots.length === 0) continue;
-
-      const planeSlot = openSlots.find((idx) => getSlotSize(ship, idx) > 0);
-      const lastSlot = getOpenMainSlotIndices(ship, 'last')[0];
-
-      // Tier 1: 1st Recon Seaplane per surface ship, 1st Saiun (fleet-wide) / 1st Carrier Recon (with bomber slot kept open), Radars, 1st Seaplane Bomber
-      const tier1Candidate = pool.findBest(
-        (e) => {
-          if (!isLosGear(e.master)) return false;
-          if (isSaiun(e.master) && fleetSaiunCount >= 1) return false;
-          if (isCarrierRecon(e.master)) {
-            if (shipCarrierReconCount >= 1) return false;
-            if (!canPlaceCarrierReconSafely) return false;
-          }
-          if (isSeaplaneRecon(e.master) && seaplaneReconCount >= 1) return false;
-          if (e.master.type === EQ_TYPE.SEAPLANE_BOMBER && seaplaneBomberCount >= 1) return false;
-
-          const targetSlot = isAircraftEquipment(e.master) ? planeSlot : lastSlot;
-          if (targetSlot === undefined) return false;
-          return canEquipInMainSlot(ship, targetSlot, e.master);
-        },
-        (e) =>
-          estimateSingleEquipLosContribution(e, cn) +
-          (isRadar(e.master) && radarCount === 0 ? 0.1 : 0),
-      );
-
-      if (tier1Candidate) {
-        const chosenSlot =
-          isAircraftEquipment(tier1Candidate.master) && planeSlot !== undefined
-            ? planeSlot
-            : lastSlot;
-        const score =
-          estimateSingleEquipLosContribution(tier1Candidate, cn) +
-          (isRadar(tier1Candidate.master) && radarCount === 0 ? 0.1 : 0);
-        if (!bestTier1Move || score > bestTier1Move.score) {
-          bestTier1Move = { ship, slot: chosenSlot, entry: tier1Candidate, score };
-        }
-      }
-
-      // Tier 2 (last resort): 2nd Recon Seaplane on a 4-slot CA/CAV/CL/AV
-      if (
-        planeSlot !== undefined &&
-        seaplaneReconCount === 1 &&
-        ship.masterShip.slotCount >= 4 &&
-        (CA_TYPES.has(stype) || stype === 'CL' || stype === 'AV')
-      ) {
-        const tier2Candidate = pool.findBest(
-          (e) =>
-            isSeaplaneRecon(e.master) &&
-            isLosGear(e.master) &&
-            canEquipInMainSlot(ship, planeSlot, e.master),
-          (e) => estimateSingleEquipLosContribution(e, cn),
-        );
-        if (tier2Candidate) {
-          const score = estimateSingleEquipLosContribution(tier2Candidate, cn);
-          if (!bestTier2Move || score > bestTier2Move.score) {
-            bestTier2Move = { ship, slot: planeSlot, entry: tier2Candidate, score };
-          }
-        }
-      }
-    }
-
-    const bestMove = bestTier1Move ?? bestTier2Move;
-    if (!bestMove) break;
-    if (
-      bestMove.slot !== 'ex' &&
-      isCarrierRecon(bestMove.entry.master) &&
-      CARRIER_TYPES.has(normalizeShipType(bestMove.ship.masterShip.type))
-    ) {
-      equipCarrierReconInSmallestSlot(pool, bestMove.ship, bestMove.slot, bestMove.entry.owned.instanceId);
-    } else {
-      equipInSlot(pool, bestMove.ship, bestMove.slot, bestMove.entry.owned.instanceId);
-    }
-  }
-
-  const finalLos = computeFleetLos(states, hqLevel, cn);
-  if (finalLos < minLos) {
-    notes.push(
-      `LoS (Cn=${cn}) below target: achieved ${finalLos.toFixed(1)} / required ${minLos}.`,
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Pass 4: OASW & AACI
-// ---------------------------------------------------------------------------
-
-function isPureSubMap(mapId: MapId): boolean {
-  const def = ALL_MAP_ROUTING[mapId];
-  if (!def) return false;
-  const battleNodes = Object.values(def.nodes).filter(
-    (n) => n.kind === 'battle' || n.kind === 'boss' || n.kind === 'sub',
-  );
-  if (battleNodes.length === 0) return false;
-  // Maps like 1-5 have sub nodes leading to a sub boss
-  return mapId === '1-5';
-}
-
-function equipOaswShip(ship: MutableShipState, pool: UniqueEquipmentPool, mapId: MapId): void {
   const stype = normalizeShipType(ship.masterShip.type);
-  const preferThreePiece = isPureSubMap(mapId) || stype === 'DE';
+  const fullAswMode = isSubBossMap(mapId, phase) || stype === 'DE';
 
   // CVL OASW needs an ASW-capable aircraft first
   if (stype === 'CVL') {
@@ -1377,56 +1503,80 @@ function equipOaswShip(ship: MutableShipState, pool: UniqueEquipmentPool, mapId:
     }
   }
 
-  // 1. Equip best Sonar if not already carrying one (skip on mixed maps if already OASW-capable)
-  const hasSonar = getAllEquippedEntries(ship).some((e) => isSonar(e.master));
-  if (!hasSonar && (preferThreePiece || !getShipDisplayedAswAndOasw(ship).canOasw)) {
-    const openSlots = getOpenMainSlotIndices(ship, 'first');
+  // 1. ALWAYS equip 1x Active/Small Sonar first (fallback Large Sonar), even if alwaysOASW
+  if (!getAllEquippedEntries(ship).some((e) => isSonar(e.master))) {
+    const openSlots = getOpenMainSlotIndices(ship, 'last');
     if (openSlots.length > 0) {
       const sonar = pool.findBest(
-        (e) => isSonar(e.master) && canEquipInMainSlot(ship, openSlots[0], e.master),
-        (e) => e.master.asw * 10 + e.master.acc * 2 + e.owned.stars,
+        (e) =>
+          isSonar(e.master) &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+        (e) =>
+          (isSmallSonar(e.master) ? 100 : 0) +
+          e.master.asw * 10 +
+          e.master.acc * 2 +
+          e.owned.stars,
       );
       if (sonar) {
-        equipInSlot(pool, ship, openSlots[0], sonar.owned.instanceId);
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, sonar.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, sonar.owned.instanceId);
+        }
       }
     }
   }
 
-  // 2. Equip best Depth Charge Projector (DCP) for synergy + ASW
-  const hasDcp = getAllEquippedEntries(ship).some((e) => isDepthChargeProjector(e.master));
-  if (!hasDcp && (preferThreePiece || !getShipDisplayedAswAndOasw(ship).canOasw)) {
-    const openSlots = getOpenMainSlotIndices(ship, 'first');
+  // Hybrid mode: if a single active sonar achieves OASW, STOP so guns/DA/Midget Sub fit!
+  if (!fullAswMode && getShipDisplayedAswAndOasw(ship).canOasw) {
+    return;
+  }
+
+  // 2. Equip 1x Depth Charge Projector (DCP)
+  if (!getAllEquippedEntries(ship).some((e) => isDepthChargeProjector(e.master))) {
+    const openSlots = getOpenMainSlotIndices(ship, 'last');
     if (openSlots.length > 0) {
       const dcp = pool.findBest(
-        (e) => isDepthChargeProjector(e.master) && canEquipInMainSlot(ship, openSlots[0], e.master),
+        (e) =>
+          isDepthChargeProjector(e.master) &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
         (e) => e.master.asw * 10 + e.owned.stars,
       );
       if (dcp) {
-        equipInSlot(pool, ship, openSlots[0], dcp.owned.instanceId);
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, dcp.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, dcp.owned.instanceId);
+        }
       }
     }
   }
 
-  // 3. Equip best pure Depth Charge (DC) for 3-piece synergy on 1-5 / DE (or if still not OASW on mixed maps)
-  const hasPureDc = getAllEquippedEntries(ship).some((e) => isPureDepthCharge(e.master));
-  if (!hasPureDc && (preferThreePiece || !getShipDisplayedAswAndOasw(ship).canOasw)) {
-    const openSlots = getOpenMainSlotIndices(ship, 'first');
+  if (!fullAswMode && getShipDisplayedAswAndOasw(ship).canOasw) {
+    return;
+  }
+
+  // 3. Equip 1x Pure Depth Charge (DC) for full 3-piece synergy (Sonar + DCP + DC)
+  if (!getAllEquippedEntries(ship).some((e) => isPureDepthCharge(e.master))) {
+    const openSlots = getOpenMainSlotIndices(ship, 'last');
     if (openSlots.length > 0) {
       const dc = pool.findBest(
-        (e) => isPureDepthCharge(e.master) && canEquipInMainSlot(ship, openSlots[0], e.master),
+        (e) =>
+          isPureDepthCharge(e.master) &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
         (e) => e.master.asw * 10 + e.owned.stars,
       );
       if (dc) {
-        equipInSlot(pool, ship, openSlots[0], dc.owned.instanceId);
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, dc.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, dc.owned.instanceId);
+        }
       }
     }
   }
 
-  // 4. If still not OASW-capable, keep adding best ASW gear (Sonar / DCP / DC / Autogyro)
+  // 4. If still not OASW-capable, add best ASW gear until canOasw
   while (!getShipDisplayedAswAndOasw(ship).canOasw) {
     const openSlots = getOpenMainSlotIndices(ship, 'first');
     if (openSlots.length === 0) break;
-    const slotIdx = openSlots[0];
 
     const bestAswItem = pool.findBest(
       (e) =>
@@ -1435,45 +1585,108 @@ function equipOaswShip(ship: MutableShipState, pool: UniqueEquipmentPool, mapId:
           isDepthCharge(e.master) ||
           e.master.type === EQ_TYPE.AUTOGYRO ||
           e.master.type === EQ_TYPE.ASW_PATROL) &&
-        canEquipInMainSlot(ship, slotIdx, e.master),
-      (e) => e.master.asw * 10 + (isSonar(e.master) ? 5 : 0) + e.owned.stars,
+        openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+      (e) => e.master.asw * 10 + (isSmallSonar(e.master) ? 15 : isSonar(e.master) ? 5 : 0) + e.owned.stars,
     );
     if (!bestAswItem) break;
+    const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, bestAswItem.master));
+    if (slotIdx === undefined) break;
     equipInSlot(pool, ship, slotIdx, bestAswItem.owned.instanceId);
+  }
+}
+
+function equipAirRadarRespectingCap(ship: MutableShipState, pool: UniqueEquipmentPool, preferGfcs = false): void {
+  if (countShipRadars(ship) >= 1) return;
+
+  const scoreAirRadar = (e: PoolEntry): number => {
+    const gfcsBonus = preferGfcs && e.master.id === GFCS_MK37_ID ? 500 : 0;
+    return gfcsBonus + e.master.aa * 10 + e.master.acc * 3 + e.master.los + e.owned.stars;
+  };
+
+  // Prefer ExSlot if unlocked and an eligible air radar fits (saves main slots)
+  if (ship.ownedShip.hasExSlot && ship.exSlot === null) {
+    const exAirRadar = pool.findBest(
+      (e) => isAirRadar(e.master) && canShipEquipItem(ship.masterShip, e.master, true),
+      scoreAirRadar,
+    );
+    if (exAirRadar) {
+      equipInSlot(pool, ship, 'ex', exAirRadar.owned.instanceId);
+      return;
+    }
+  }
+
+  const openSlots = getOpenMainSlotIndices(ship, 'last');
+  if (openSlots.length === 0) return;
+
+  const isCarrier = CARRIER_TYPES.has(normalizeShipType(ship.masterShip.type));
+  const allowedSlots = isCarrier
+    ? openSlots.filter((idx) => getSlotSize(ship, idx) <= 0)
+    : openSlots;
+  if (allowedSlots.length === 0) return;
+
+  const mainAirRadar = pool.findBest(
+    (e) =>
+      isAirRadar(e.master) &&
+      allowedSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+    scoreAirRadar,
+  );
+  if (mainAirRadar) {
+    const slotIdx = allowedSlots.find((idx) => canEquipInMainSlot(ship, idx, mainAirRadar.master));
+    if (slotIdx !== undefined) {
+      equipInSlot(pool, ship, slotIdx, mainAirRadar.owned.instanceId);
+    }
   }
 }
 
 function equipAaciShip(ship: MutableShipState, pool: UniqueEquipmentPool): void {
   const sclass = ship.masterShip.sclass;
   const masterId = ship.masterShip.id;
-  const isAkizukiOrFletcher = sclass === 54 || sclass === 91;
+  const isAkizuki = sclass === 54;
+  const isFletcher = sclass === 91;
+  const isAtlanta = sclass === 99;
   const isMayaK2 = masterId === 428;
 
-  const targetHaGuns = isAkizukiOrFletcher ? 2 : 1;
-
-  // 1. Equip High-Angle Gun(s) (preferring built-in AAFD HA guns)
-  let currentHaGuns = getAllEquippedEntries(ship).filter((e) => isHighAngleGun(e.master)).length;
-  while (currentHaGuns < targetHaGuns) {
-    const openSlots = getOpenMainSlotIndices(ship, 'first');
-    if (openSlots.length === 0) break;
-
-    const haGun = pool.findBest(
-      (e) => isHighAngleGun(e.master) && canEquipInMainSlot(ship, openSlots[0], e.master),
-      (e) =>
-        (isBuiltInAafdHaGun(e.master) ? 100 : 0) +
-        e.master.aa * 8 +
-        e.master.fp * 3 +
-        e.owned.stars,
-    );
-    if (!haGun) break;
-    equipInSlot(pool, ship, openSlots[0], haGun.owned.instanceId);
-    currentHaGuns += 1;
-  }
-
-  // 2. Maya Kai Ni: Concentrated AA Machine Gun
+  // Maya Kai Ni: 1x 20.3cm Main + 1x HA Secondary + 1x Recon (if ExSlot unlocked) + CDMG (ExSlot preferred) + Air Radar
   if (isMayaK2) {
-    const hasCdmg = getAllEquippedEntries(ship).some((e) => isConcentratedAaGun(e.master));
-    if (!hasCdmg) {
+    const existing = getAllEquippedEntries(ship);
+    if (!existing.some((e) => e.master.type === EQ_TYPE.MAIN_GUN_M)) {
+      const openSlots = getOpenMainSlotIndices(ship, 'first');
+      const mainGun = pool.findBest(
+        (e) =>
+          e.master.type === EQ_TYPE.MAIN_GUN_M &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+        (e) => e.master.fp * 10 + e.master.acc * 3 + e.owned.stars * 2,
+      );
+      if (mainGun) {
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, mainGun.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, mainGun.owned.instanceId);
+        }
+      }
+    }
+
+    if (!getAllEquippedEntries(ship).some((e) => isHighAngleGun(e.master) && isSecondaryGun(e.master))) {
+      const openSlots = getOpenMainSlotIndices(ship, 'first');
+      const haSec = pool.findBest(
+        (e) =>
+          isHighAngleGun(e.master) &&
+          isSecondaryGun(e.master) &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+        (e) =>
+          (isBuiltInAafdHaGun(e.master) ? 60 : 0) +
+          e.master.aa * 8 +
+          e.master.fp * 3 +
+          e.owned.stars,
+      );
+      if (haSec) {
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, haSec.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, haSec.owned.instanceId);
+        }
+      }
+    }
+
+    if (!getAllEquippedEntries(ship).some((e) => isConcentratedAaGun(e.master))) {
       const cdmg = pool.findBest(
         (e) => isConcentratedAaGun(e.master) && canShipEquipItem(ship.masterShip, e.master, false),
         (e) => e.master.aa * 10 + e.owned.stars,
@@ -1487,95 +1700,164 @@ function equipAaciShip(ship: MutableShipState, pool: UniqueEquipmentPool): void 
           equipInSlot(pool, ship, 'ex', cdmg.owned.instanceId);
         } else {
           const openSlots = getOpenMainSlotIndices(ship, 'last');
-          if (openSlots.length > 0 && canEquipInMainSlot(ship, openSlots[0], cdmg.master)) {
-            equipInSlot(pool, ship, openSlots[0], cdmg.owned.instanceId);
+          const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, cdmg.master));
+          if (slotIdx !== undefined) {
+            equipInSlot(pool, ship, slotIdx, cdmg.owned.instanceId);
           }
         }
       }
     }
-  } else if (!isAkizukiOrFletcher) {
-    // General AACI: if no built-in AAFD HA gun equipped, equip separate AAFD
+
+    if (
+      ship.ownedShip.hasExSlot &&
+      !getAllEquippedEntries(ship).some((e) => isSeaplaneRecon(e.master)) &&
+      getOpenMainSlotIndices(ship, 'first').length >= 2
+    ) {
+      const planeSlot = getOpenMainSlotIndices(ship, 'smallest').find(
+        (idx) => getSlotSize(ship, idx) > 0,
+      );
+      if (planeSlot !== undefined) {
+        const recon = pool.findBest(
+          (e) => isSeaplaneRecon(e.master) && canEquipInMainSlot(ship, planeSlot, e.master),
+          (e) => e.master.los * 8 + e.master.acc * 4 + e.owned.stars,
+        );
+        if (recon) {
+          equipInSlot(pool, ship, planeSlot, recon.owned.instanceId);
+        }
+      }
+    }
+
+    equipAirRadarRespectingCap(ship, pool);
+    return;
+  }
+
+  // Atlanta-class: 2x Atlanta DP Guns (363/362 preferred) + 1x Air Radar (GFCS Mk.37 preferred)
+  if (isAtlanta) {
+    let haCount = getAllEquippedEntries(ship).filter((e) => isHighAngleGun(e.master)).length;
+    while (haCount < 2) {
+      const openSlots = getOpenMainSlotIndices(ship, 'first');
+      if (openSlots.length === 0) break;
+      const gun = pool.findBest(
+        (e) =>
+          (e.master.id === ATLANTA_DP_GFCS_ID ||
+            e.master.id === ATLANTA_DP_ID ||
+            isHighAngleGun(e.master)) &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+        (e) => {
+          const special =
+            e.master.id === ATLANTA_DP_GFCS_ID
+              ? 300
+              : e.master.id === ATLANTA_DP_ID
+                ? 250
+                : isBuiltInAafdHaGun(e.master)
+                  ? 100
+                  : 0;
+          return special + e.master.aa * 8 + e.master.fp * 3 + e.owned.stars;
+        },
+      );
+      if (!gun) break;
+      const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, gun.master));
+      if (slotIdx === undefined) break;
+      equipInSlot(pool, ship, slotIdx, gun.owned.instanceId);
+      haCount += 1;
+    }
+
+    equipAirRadarRespectingCap(ship, pool, true);
+    return;
+  }
+
+  // Akizuki / Fletcher / General AACI
+  const targetHaGuns = isAkizuki || isFletcher ? 2 : 1;
+  let currentHaGuns = getAllEquippedEntries(ship).filter((e) => isHighAngleGun(e.master)).length;
+  while (currentHaGuns < targetHaGuns) {
+    const openSlots = getOpenMainSlotIndices(ship, 'first');
+    if (openSlots.length === 0) break;
+
+    const haGun = pool.findBest(
+      (e) =>
+        isHighAngleGun(e.master) &&
+        openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+      (e) =>
+        (isFletcher && FLETCHER_PREFERRED_HA_IDS.has(e.master.id) ? 200 : 0) +
+        (isBuiltInAafdHaGun(e.master) ? 100 : 0) +
+        e.master.aa * 8 +
+        e.master.fp * 3 +
+        e.owned.stars,
+    );
+    if (!haGun) break;
+    const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, haGun.master));
+    if (slotIdx === undefined) break;
+    equipInSlot(pool, ship, slotIdx, haGun.owned.instanceId);
+    currentHaGuns += 1;
+  }
+
+  if (!isAkizuki && !isFletcher) {
     const hasBuiltIn = getAllEquippedEntries(ship).some((e) => isBuiltInAafdHaGun(e.master));
     const hasSeparate = getAllEquippedEntries(ship).some((e) => isSeparateAafd(e.master));
     if (!hasBuiltIn && !hasSeparate) {
       const openSlots = getOpenMainSlotIndices(ship, 'last');
       if (openSlots.length > 0) {
         const aafd = pool.findBest(
-          (e) => isSeparateAafd(e.master) && canEquipInMainSlot(ship, openSlots[0], e.master),
+          (e) =>
+            isSeparateAafd(e.master) &&
+            openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
           (e) => e.master.aa * 10 + e.owned.stars,
         );
         if (aafd) {
-          equipInSlot(pool, ship, openSlots[0], aafd.owned.instanceId);
+          const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, aafd.master));
+          if (slotIdx !== undefined) {
+            equipInSlot(pool, ship, slotIdx, aafd.owned.instanceId);
+          }
         }
       }
     }
   }
 
-  // 3. Equip Air Radar (prefer exSlot if small air radar fits)
-  const hasAirRadarEquipped = getAllEquippedEntries(ship).some((e) => isAirRadar(e.master));
-  if (!hasAirRadarEquipped) {
-    if (ship.ownedShip.hasExSlot && ship.exSlot === null) {
-      const exAirRadar = pool.findBest(
-        (e) => isAirRadar(e.master) && canShipEquipItem(ship.masterShip, e.master, true),
-        (e) => e.master.aa * 10 + e.master.los + e.owned.stars,
-      );
-      if (exAirRadar) {
-        equipInSlot(pool, ship, 'ex', exAirRadar.owned.instanceId);
-        return;
-      }
-    }
-
-    const openSlots = getOpenMainSlotIndices(ship, 'last');
-    if (openSlots.length > 0) {
-      const mainAirRadar = pool.findBest(
-        (e) => isAirRadar(e.master) && canEquipInMainSlot(ship, openSlots[0], e.master),
-        (e) => e.master.aa * 10 + e.master.los + e.owned.stars,
-      );
-      if (mainAirRadar) {
-        equipInSlot(pool, ship, openSlots[0], mainAirRadar.owned.instanceId);
-      }
-    }
-  }
+  equipAirRadarRespectingCap(ship, pool);
 }
 
-function runPass4OaswAndAaci(
-  states: MutableShipState[],
+function equipMidgetSubIfCapable(
+  ship: MutableShipState,
   pool: UniqueEquipmentPool,
   mapId: MapId,
+  phase?: number,
 ): void {
-  const pureSub = isPureSubMap(mapId);
+  const stype = normalizeShipType(ship.masterShip.type);
+  if (SUB_TYPES.has(stype)) return;
+  if (!canEquipMidgetSub(ship.masterShip)) return;
+  if (isSubBossMap(mapId, phase) && ship.role === 'oasw') return;
 
-  for (const ship of states) {
-    const stype = normalizeShipType(ship.masterShip.type);
-    const shouldOasw =
-      ship.role === 'oasw' ||
-      (pureSub && (stype === 'DD' || stype === 'DE' || stype === 'CL' || stype === 'CLT' || stype === 'CVL'));
+  if (getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.MIDGET_SUB)) {
+    return;
+  }
 
-    if (shouldOasw) {
-      equipOaswShip(ship, pool, mapId);
-    }
+  const openSlots = getOpenMainSlotIndices(ship, 'last');
+  if (openSlots.length === 0) return;
 
-    if (ship.role === 'aaci') {
-      equipAaciShip(ship, pool);
-    }
+  const midget = pool.findBest(
+    (e) =>
+      e.master.type === EQ_TYPE.MIDGET_SUB &&
+      openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+    (e) => e.master.tp * 10 + e.master.acc * 2 + e.owned.stars,
+  );
+  if (!midget) return;
+
+  const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, midget.master));
+  if (slotIdx !== undefined) {
+    equipInSlot(pool, ship, slotIdx, midget.owned.instanceId);
   }
 }
-
-// ---------------------------------------------------------------------------
-// Pass 5: Offensive / Role Loadouts & ExSlot
-// ---------------------------------------------------------------------------
 
 function fillCarrierOffensiveSlots(
   ship: MutableShipState,
   pool: UniqueEquipmentPool,
   states: readonly MutableShipState[],
 ): void {
-  // Fill largest open non-zero plane slots first with Torpedo Bomber + Dive Bomber (for CVCI)
   const openPlaneSlots = getOpenMainSlotIndices(ship, 'largest').filter(
     (idx) => getSlotSize(ship, idx) > 0,
   );
 
-  // Step 1: Largest open plane slot -> best Torpedo Bomber (if none equipped)
+  // Step 1: Largest open plane slot -> best Torpedo Bomber
   if (
     openPlaneSlots.length > 0 &&
     !getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.TORP_BOMBER)
@@ -1591,7 +1873,7 @@ function fillCarrierOffensiveSlots(
     }
   }
 
-  // Step 2: 2nd largest open plane slot -> best Dive Bomber / Jet Bomber (if none equipped)
+  // Step 2: 2nd largest open plane slot -> best Dive Bomber / Jet Bomber
   if (
     openPlaneSlots.length > 0 &&
     !getAllEquippedEntries(ship).some(
@@ -1611,7 +1893,7 @@ function fillCarrierOffensiveSlots(
     }
   }
 
-  // Step 3: If extra open plane slots remain and smallest open slot <= 12 (or a fighter can shift up from <= 12), put 1 Saiun if fleet has 0 Saiuns
+  // Step 3: Put at most 1 Saiun fleet-wide in smallest slot <= 12
   if (
     openPlaneSlots.length > 0 &&
     countFleetSaiun(states) === 0 &&
@@ -1621,12 +1903,11 @@ function fillCarrierOffensiveSlots(
     const smallestOpenIdx = openPlaneSlots[openPlaneSlots.length - 1];
     const smallestShipSlotSize = Math.min(
       getSlotSize(ship, smallestOpenIdx),
-      ...ship.slots
-        .map((entry, idx) =>
-          entry && entry.master.type === EQ_TYPE.FIGHTER && getSlotSize(ship, idx) > 0
-            ? getSlotSize(ship, idx)
-            : Infinity,
-        ),
+      ...ship.slots.map((entry, idx) =>
+        entry && entry.master.type === EQ_TYPE.FIGHTER && getSlotSize(ship, idx) > 0
+          ? getSlotSize(ship, idx)
+          : Infinity,
+      ),
     );
     if (smallestShipSlotSize <= 12) {
       const saiun = pool.findBest(
@@ -1643,7 +1924,7 @@ function fillCarrierOffensiveSlots(
     }
   }
 
-  // Step 4: Fill remaining open non-zero plane slots
+  // Step 4: Fill remaining open non-zero plane slots with Bombers/Fighters/Recon (NEVER Radar!)
   for (const slotIdx of openPlaneSlots) {
     const equipped = getAllEquippedEntries(ship);
     const hasTb = equipped.some((e) => e.master.type === EQ_TYPE.TORP_BOMBER);
@@ -1690,51 +1971,23 @@ function fillCarrierOffensiveSlots(
         (e) => e.master.los * 10 + e.master.acc * 2 + e.owned.stars,
       );
     }
+    if (!chosen) {
+      chosen = pool.findBest(
+        (e) => isSecondaryGun(e.master) && canEquipInMainSlot(ship, slotIdx, e.master),
+        (e) => e.master.fp * 4 + e.master.acc * 3 + e.owned.stars,
+      );
+    }
     if (chosen) {
       equipInSlot(pool, ship, slotIdx, chosen.owned.instanceId);
-      continue;
-    }
-
-    // Only fall back to Radar/Secondary Gun if no bomber or fighter is available
-    const fallback = pool.findBest(
-      (e) =>
-        (isRadar(e.master) || isSecondaryGun(e.master)) &&
-        canEquipInMainSlot(ship, slotIdx, e.master),
-      (e) =>
-        (isRadar(e.master) ? 50 : 0) +
-        e.master.fp * 4 +
-        e.master.acc * 3 +
-        e.master.los +
-        e.owned.stars,
-    );
-    if (fallback) {
-      equipInSlot(pool, ship, slotIdx, fallback.owned.instanceId);
-    }
-  }
-
-  // Step 5: Fill any 0-plane open slots with non-aircraft Radar or Secondary Gun
-  for (const slotIdx of getOpenMainSlotIndices(ship, 'first')) {
-    const fallback = pool.findBest(
-      (e) =>
-        (isRadar(e.master) || isSecondaryGun(e.master)) &&
-        canEquipInMainSlot(ship, slotIdx, e.master),
-      (e) =>
-        (isRadar(e.master) ? 50 : 0) +
-        e.master.fp * 4 +
-        e.master.acc * 3 +
-        e.master.los +
-        e.owned.stars,
-    );
-    if (fallback) {
-      equipInSlot(pool, ship, slotIdx, fallback.owned.instanceId);
     }
   }
 }
 
-function fillSurfaceOffensiveSlots(
+function fillSurfaceCoreSlots(
   ship: MutableShipState,
   pool: UniqueEquipmentPool,
   mapId: MapId,
+  states: readonly MutableShipState[],
 ): void {
   const stype = normalizeShipType(ship.masterShip.type);
   const isInstallationMap = INSTALLATION_MAPS.has(mapId);
@@ -1757,30 +2010,7 @@ function fillSurfaceOffensiveSlots(
     return;
   }
 
-  // Midget Sub for opening torpedo: CLT or Midget-Sub-capable CL (when not OASW)
-  const isMidgetSubCapableCl =
-    stype === 'CL' && MIDGET_SUB_CAPABLE_SHIP_IDS.has(ship.masterShip.id) && ship.role !== 'oasw';
-  if (stype === 'CLT' || isMidgetSubCapableCl) {
-    const hasMidgetSub = getAllEquippedEntries(ship).some(
-      (e) => e.master.type === EQ_TYPE.MIDGET_SUB,
-    );
-    if (!hasMidgetSub) {
-      const openSlots = getOpenMainSlotIndices(ship, 'last');
-      if (openSlots.length > 0) {
-        const midget = pool.findBest(
-          (e) =>
-            e.master.type === EQ_TYPE.MIDGET_SUB &&
-            canEquipInMainSlot(ship, openSlots[0], e.master),
-          (e) => e.master.tp * 10 + e.owned.stars,
-        );
-        if (midget) {
-          equipInSlot(pool, ship, openSlots[0], midget.owned.instanceId);
-        }
-      }
-    }
-  }
-
-  // Night Cut-In role (high-luck DD / CL / CA / CLT): 0 Main Guns + 2-3 Torpedoes
+  // Night Cut-In role: 0 Main Guns + 2-3 Torpedoes
   if (ship.role === 'night-ci') {
     const hasMidgetSub = getAllEquippedEntries(ship).some(
       (e) => e.master.type === EQ_TYPE.MIDGET_SUB,
@@ -1788,36 +2018,20 @@ function fillSurfaceOffensiveSlots(
     const torpCap = hasMidgetSub ? 2 : 3;
     let torpCount = getAllEquippedEntries(ship).filter((e) => isTorpedo(e.master)).length;
     for (const slotIdx of getOpenMainSlotIndices(ship, 'first')) {
-      if (torpCount < torpCap) {
-        const torp = pool.findBest(
-          (e) =>
-            e.master.type === EQ_TYPE.TORPEDO && canEquipInMainSlot(ship, slotIdx, e.master),
-          (e) => e.master.tp * 10 + e.master.acc * 2 + e.owned.stars,
-        );
-        if (torp) {
-          equipInSlot(pool, ship, slotIdx, torp.owned.instanceId);
-          torpCount += 1;
-          continue;
-        }
-      }
-      const nightUtility = pool.findBest(
+      if (torpCount >= torpCap) break;
+      const torp = pool.findBest(
         (e) =>
-          (e.master.type === EQ_TYPE.SKILLED_LOOKOUT ||
-            e.master.type === EQ_TYPE.STAR_SHELL ||
-            e.master.type === EQ_TYPE.SEARCHLIGHT_S ||
-            e.master.type === EQ_TYPE.SEARCHLIGHT_L ||
-            isRadar(e.master)) &&
-          canEquipInMainSlot(ship, slotIdx, e.master),
-        (e) => e.master.fp * 3 + e.master.acc * 2 + e.master.los + e.owned.stars,
+          e.master.type === EQ_TYPE.TORPEDO && canEquipInMainSlot(ship, slotIdx, e.master),
+        (e) => e.master.tp * 10 + e.master.acc * 2 + e.owned.stars,
       );
-      if (nightUtility) {
-        equipInSlot(pool, ship, slotIdx, nightUtility.owned.instanceId);
-      }
+      if (!torp) break;
+      equipInSlot(pool, ship, slotIdx, torp.owned.instanceId);
+      torpCount += 1;
     }
     return;
   }
 
-  // CLT (non-night-ci): 1x Midget Sub + 2x Secondary Gun or 2x light Medium Main Gun (15.2cm/15.5cm), fallback Small Main Gun
+  // CLT (non-night-ci): 2x Secondary Gun or light Medium Main Gun (never 20.3cm)
   if (stype === 'CLT') {
     let cltGunCount = getAllEquippedEntries(ship).filter(
       (e) => isMainGun(e.master) || isSecondaryGun(e.master),
@@ -1840,53 +2054,76 @@ function fillSurfaceOffensiveSlots(
       equipInSlot(pool, ship, slotIdx, gun.owned.instanceId);
       cltGunCount += 1;
     }
-  } else {
-    // Standard surface combatants: 2x Main Gun for Double Attack (never 3!)
-    let mainGunCount = getAllEquippedEntries(ship).filter((e) => isMainGun(e.master)).length;
-    for (const slotIdx of getOpenMainSlotIndices(ship, 'first')) {
-      if (mainGunCount >= 2) break;
+    return;
+  }
 
-      let gun: PoolEntry | null = null;
-      if (BB_TYPES.has(stype)) {
-        gun = pool.findBest(
-          (e) => isLargeMainGun(e.master) && canEquipInMainSlot(ship, slotIdx, e.master),
-          (e) => e.master.fp * 10 + e.master.acc * 3 + e.owned.stars * 2,
-        );
-      } else if (CA_TYPES.has(stype)) {
-        gun = pool.findBest(
-          (e) => e.master.type === EQ_TYPE.MAIN_GUN_M && canEquipInMainSlot(ship, slotIdx, e.master),
-          (e) => e.master.fp * 10 + e.master.acc * 3 + e.owned.stars * 2,
-        );
-      } else if (stype === 'CL' || stype === 'CT') {
-        gun = pool.findBest(
-          (e) => e.master.type === EQ_TYPE.MAIN_GUN_M && canEquipInMainSlot(ship, slotIdx, e.master),
-          (e) =>
-            (!isHeavyCruiserGun(e.master) ? 50 : 0) +
-            e.master.fp * 10 +
-            e.master.acc * 3 +
-            e.owned.stars * 2,
-        );
-        if (!gun) {
-          gun = pool.findBest(
-            (e) => isSmallMainGun(e.master) && canEquipInMainSlot(ship, slotIdx, e.master),
-            (e) => e.master.fp * 10 + e.master.aa * 2 + e.owned.stars * 2,
-          );
-        }
-      } else if (stype === 'DD' || stype === 'DE') {
-        gun = pool.findBest(
-          (e) => isSmallMainGun(e.master) && canEquipInMainSlot(ship, slotIdx, e.master),
-          (e) => e.master.fp * 10 + e.master.aa * 2 + e.master.acc * 2 + e.owned.stars * 2,
-        );
-      }
-
-      if (!gun) break;
-      equipInSlot(pool, ship, slotIdx, gun.owned.instanceId);
-      mainGunCount += 1;
+  // Exotic 3-slot Yura K2 (488) with ExSlot + Midget Sub + <= 2 open slots: 1 Main + Ex: 8cm HA
+  const hasMidgetSub = getAllEquippedEntries(ship).some(
+    (e) => e.master.type === EQ_TYPE.MIDGET_SUB,
+  );
+  if (
+    ship.masterShip.id === 488 &&
+    ship.ownedShip.hasExSlot &&
+    ship.exSlot === null &&
+    hasMidgetSub &&
+    getOpenMainSlotIndices(ship, 'first').length <= 2
+  ) {
+    const ex8cm = pool.findBest(
+      (e) => EX_8CM_HA_IDS.has(e.master.id) && canShipEquipItem(ship.masterShip, e.master, true),
+      (e) => e.master.aa * 5 + e.master.fp * 3 + e.owned.stars,
+    );
+    if (ex8cm) {
+      equipInSlot(pool, ship, 'ex', ex8cm.owned.instanceId);
     }
   }
 
-  // Artillery Spotting Recon Seaplane for BB / CA / CAV / CL / AV if ship has an open plane slot > 0
-  if (BB_TYPES.has(stype) || CA_TYPES.has(stype) || stype === 'CL' || stype === 'AV') {
+  // Standard surface combatants: up to 2x Main Gun (stop if mainGunCount + secGunCount >= 2)
+  let mainGunCount = getAllEquippedEntries(ship).filter((e) => isMainGun(e.master)).length;
+  let secGunCount = getAllEquippedEntries(ship).filter((e) => isSecondaryGun(e.master)).length;
+
+  for (const slotIdx of getOpenMainSlotIndices(ship, 'first')) {
+    if (mainGunCount >= 2 || mainGunCount + secGunCount >= 2) break;
+
+    let gun: PoolEntry | null = null;
+    if (BB_TYPES.has(stype)) {
+      gun = pool.findBest(
+        (e) => isLargeMainGun(e.master) && canEquipInMainSlot(ship, slotIdx, e.master),
+        (e) => e.master.fp * 10 + e.master.acc * 3 + e.owned.stars * 2,
+      );
+    } else if (CA_TYPES.has(stype)) {
+      gun = pool.findBest(
+        (e) => e.master.type === EQ_TYPE.MAIN_GUN_M && canEquipInMainSlot(ship, slotIdx, e.master),
+        (e) => e.master.fp * 10 + e.master.acc * 3 + e.owned.stars * 2,
+      );
+    } else if (stype === 'CL' || stype === 'CT') {
+      gun = pool.findBest(
+        (e) => e.master.type === EQ_TYPE.MAIN_GUN_M && canEquipInMainSlot(ship, slotIdx, e.master),
+        (e) =>
+          (!isHeavyCruiserGun(e.master) ? 50 : 0) +
+          e.master.fp * 10 +
+          e.master.acc * 3 +
+          e.owned.stars * 2,
+      );
+      if (!gun) {
+        gun = pool.findBest(
+          (e) => isSmallMainGun(e.master) && canEquipInMainSlot(ship, slotIdx, e.master),
+          (e) => e.master.fp * 10 + e.master.aa * 2 + e.owned.stars * 2,
+        );
+      }
+    } else if (stype === 'DD' || stype === 'DE') {
+      gun = pool.findBest(
+        (e) => isSmallMainGun(e.master) && canEquipInMainSlot(ship, slotIdx, e.master),
+        (e) => e.master.fp * 10 + e.master.aa * 2 + e.master.acc * 2 + e.owned.stars * 2,
+      );
+    }
+
+    if (!gun) continue;
+    equipInSlot(pool, ship, slotIdx, gun.owned.instanceId);
+    mainGunCount += 1;
+  }
+
+  // Artillery Spotting Recon Seaplane (prefer 1 Night Scout per fleet on CL/CA)
+  if (BB_TYPES.has(stype) || CA_TYPES.has(stype) || stype === 'CL' || stype === 'CT' || stype === 'AV') {
     const hasRecon = getAllEquippedEntries(ship).some(
       (e) => isSeaplaneRecon(e.master) || e.master.type === EQ_TYPE.SEAPLANE_BOMBER,
     );
@@ -1895,10 +2132,17 @@ function fillSurfaceOffensiveSlots(
         (idx) => getSlotSize(ship, idx) > 0,
       );
       if (planeSlot !== undefined) {
+        const allowNightScoutPref =
+          (stype === 'CL' || CA_TYPES.has(stype)) && countFleetNightScouts(states) === 0;
         const recon = pool.findBest(
           (e) =>
             isSeaplaneRecon(e.master) && canEquipInMainSlot(ship, planeSlot, e.master),
-          (e) => e.master.los * 8 + e.master.acc * 4 + e.master.fp * 2 + e.owned.stars,
+          (e) =>
+            (allowNightScoutPref && isNightScout(e.master) ? 100 : 0) +
+            e.master.los * 8 +
+            e.master.acc * 4 +
+            e.master.fp * 2 +
+            e.owned.stars,
         );
         if (recon) {
           equipInSlot(pool, ship, planeSlot, recon.owned.instanceId);
@@ -1907,122 +2151,615 @@ function fillSurfaceOffensiveSlots(
     }
   }
 
-  // BB / FBB / BBV: AP Shell for APCI / DA bonus
-  if (BB_TYPES.has(stype)) {
-    const hasAp = getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.AP_SHELL);
-    if (!hasAp) {
+  // Ise / Hyuuga K2: prioritize Zuiun / Seaplane Bombers (up to 2) in open plane slots (3-5)
+  if (ship.masterShip.canZuiunCI === true || ISE_HYUUGA_K2_IDS.has(ship.masterShip.id)) {
+    let sbCount = getAllEquippedEntries(ship).filter(
+      (e) => e.master.type === EQ_TYPE.SEAPLANE_BOMBER,
+    ).length;
+    const planeSlots = getOpenMainSlotIndices(ship, 'largest').filter(
+      (idx) => getSlotSize(ship, idx) > 0,
+    );
+    for (const slotIdx of planeSlots) {
+      if (sbCount >= 2) break;
+      const sb = pool.findBest(
+        (e) =>
+          e.master.type === EQ_TYPE.SEAPLANE_BOMBER &&
+          canEquipInMainSlot(ship, slotIdx, e.master),
+        (e) =>
+          (e.master.name.toLowerCase().includes('zuiun') ? 50 : 0) +
+          e.master.diveBomb * 10 +
+          e.master.aa * 4 +
+          e.master.los * 2 +
+          e.owned.ace * 3 +
+          e.owned.stars,
+      );
+      if (!sb) break;
+      equipInSlot(pool, ship, slotIdx, sb.owned.instanceId);
+      sbCount += 1;
+    }
+  }
+
+  // BB / FBB / BBV / CA / CAV: Type 3 Shell on installation maps
+  if (isInstallationMap && (BB_TYPES.has(stype) || CA_TYPES.has(stype))) {
+    if (!getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.TYPE3_SHELL)) {
       const openSlots = getOpenMainSlotIndices(ship, 'last');
-      if (openSlots.length > 0) {
-        const apShell = pool.findBest(
-          (e) =>
-            e.master.type === EQ_TYPE.AP_SHELL &&
-            canEquipInMainSlot(ship, openSlots[0], e.master),
-          (e) => e.master.fp * 10 + e.master.acc * 4 + e.owned.stars,
-        );
-        if (apShell) {
-          equipInSlot(pool, ship, openSlots[0], apShell.owned.instanceId);
+      const t3 = pool.findBest(
+        (e) =>
+          e.master.type === EQ_TYPE.TYPE3_SHELL &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+        (e) => e.master.aa * 5 + e.master.fp * 3 + e.owned.stars,
+      );
+      if (t3) {
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, t3.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, t3.owned.instanceId);
         }
       }
     }
   }
 
-  // Fill remaining open main slots cleanly (NEVER Torpedo when mainGunCount >= 1 or secGunCount >= 1, NEVER Type 3 Shell outside installation maps)
-  const currentEntries = getAllEquippedEntries(ship);
-  const mainGunCount = currentEntries.filter((e) => isMainGun(e.master)).length;
-  const secGunCount = currentEntries.filter((e) => isSecondaryGun(e.master)).length;
-  const forbidTorpedo = mainGunCount >= 1 || secGunCount >= 1 || stype === 'CLT';
-
-  for (const slotIdx of getOpenMainSlotIndices(ship, 'first')) {
-    const filler = pool.findBest(
-      (e) => {
-        if (!canEquipInMainSlot(ship, slotIdx, e.master)) return false;
-        // Avoid adding a 3rd main gun (prevents DA penalty / overweight)
-        if (isMainGun(e.master) && mainGunCount >= 2) return false;
-        // Avoid wasting turbines/boilers/drums in offensive filler pass
-        if (e.master.type === EQ_TYPE.ENGINE || e.master.type === EQ_TYPE.DRUM) return false;
-        // Strictly forbid Torpedo when any Main/Secondary gun is equipped (prevents mixed CI)
-        if (e.master.type === EQ_TYPE.TORPEDO && forbidTorpedo) return false;
-        // Only equip Type 3 Shell on installation-boss maps (4-5, 6-4, 7-5)
-        if (e.master.type === EQ_TYPE.TYPE3_SHELL && !isInstallationMap) return false;
-
-        return (
-          isRadar(e.master) ||
-          e.master.type === EQ_TYPE.STAR_SHELL ||
-          e.master.type === EQ_TYPE.SEARCHLIGHT_S ||
-          e.master.type === EQ_TYPE.SEARCHLIGHT_L ||
-          e.master.type === EQ_TYPE.SKILLED_LOOKOUT ||
-          e.master.type === EQ_TYPE.TORPEDO ||
-          e.master.type === EQ_TYPE.TYPE3_SHELL ||
-          isSonar(e.master) ||
-          isDepthCharge(e.master) ||
-          e.master.type === EQ_TYPE.AA_GUN ||
-          e.master.type === EQ_TYPE.SEAPLANE_BOMBER ||
-          (mainGunCount === 0 && isSecondaryGun(e.master))
-        );
-      },
-      (e) => {
-        let bonus = 0;
-        if (isRadar(e.master)) bonus += 40;
-        if (e.master.type === EQ_TYPE.TYPE3_SHELL && isInstallationMap) bonus += 38;
-        if (
-          e.master.type === EQ_TYPE.STAR_SHELL ||
-          e.master.type === EQ_TYPE.SEARCHLIGHT_S ||
-          e.master.type === EQ_TYPE.SEARCHLIGHT_L ||
-          e.master.type === EQ_TYPE.SKILLED_LOOKOUT
-        ) {
-          bonus += 30;
+  // BB / FBB / BBV: AP Shell
+  if (BB_TYPES.has(stype)) {
+    if (!getAllEquippedEntries(ship).some((e) => e.master.type === EQ_TYPE.AP_SHELL)) {
+      const openSlots = getOpenMainSlotIndices(ship, 'last');
+      const apShell = pool.findBest(
+        (e) =>
+          e.master.type === EQ_TYPE.AP_SHELL &&
+          openSlots.some((idx) => canEquipInMainSlot(ship, idx, e.master)),
+        (e) => e.master.fp * 10 + e.master.acc * 4 + e.owned.stars,
+      );
+      if (apShell) {
+        const slotIdx = openSlots.find((idx) => canEquipInMainSlot(ship, idx, apShell.master));
+        if (slotIdx !== undefined) {
+          equipInSlot(pool, ship, slotIdx, apShell.owned.instanceId);
         }
-        if (e.master.type === EQ_TYPE.SEAPLANE_BOMBER && (stype === 'AV' || stype === 'CAV' || stype === 'BBV')) {
-          bonus += 30;
-        }
-        if (isSonar(e.master) && (stype === 'DD' || stype === 'CL' || stype === 'DE')) {
-          bonus += 25;
-        }
-        if (e.master.type === EQ_TYPE.AA_GUN) bonus += 20;
-        if (e.master.type === EQ_TYPE.TORPEDO) bonus += 15;
-        return (
-          bonus +
-          e.master.fp * 4 +
-          e.master.tp * 3 +
-          e.master.acc * 3 +
-          e.master.aa * 2 +
-          e.master.asw * 2 +
-          e.master.los +
-          e.owned.stars
-        );
-      },
-    );
-    if (filler) {
-      equipInSlot(pool, ship, slotIdx, filler.owned.instanceId);
+      }
     }
   }
 }
 
+function runPass3CombatRolesAndLoadouts(
+  states: MutableShipState[],
+  pool: UniqueEquipmentPool,
+  mapId: MapId,
+  targetAirPower: number,
+  phase?: number,
+): void {
+  const subBoss = isSubBossMap(mapId, phase);
+  const airThreat = hasAirThreatOnMap(mapId, targetAirPower);
+
+  // 3a. OASW (full trio on sub-boss maps/DE, hybrid 1-sonar on surface maps)
+  for (const ship of states) {
+    const stype = normalizeShipType(ship.masterShip.type);
+    const shouldOasw =
+      ship.role === 'oasw' ||
+      (subBoss && (stype === 'DD' || stype === 'DE' || stype === 'CL' || stype === 'CLT' || stype === 'CVL'));
+    if (shouldOasw) {
+      equipOaswShip(ship, pool, mapId, phase);
+    }
+  }
+
+  // 3b. AACI (explicit role or auto on air-threat maps for Akizuki/Atlanta/Maya K2)
+  for (const ship of states) {
+    const sclass = ship.masterShip.sclass;
+    const isPremierAaci = sclass === 54 || sclass === 99 || ship.masterShip.id === 428;
+    const shouldAaci =
+      ship.role === 'aaci' ||
+      (airThreat &&
+        isPremierAaci &&
+        ship.role !== 'oasw' &&
+        ship.role !== 'night-ci' &&
+        ship.role !== 'speed-boost');
+    if (shouldAaci) {
+      equipAaciShip(ship, pool);
+    }
+  }
+
+  // 3c. Midget Submarines on every capable non-sub ship (unless full-ASW role on sub-boss map)
+  for (const ship of states) {
+    equipMidgetSubIfCapable(ship, pool, mapId, phase);
+  }
+
+  // 3d. Core Offensive Loadouts (Carriers -> Night-CI/Torpedo -> remaining surface)
+  const rolePriority = (role: ShipRole): number => {
+    if (role === 'carrier') return 0;
+    if (role === 'night-ci' || role === 'torpedo') return 1;
+    return 2;
+  };
+  const ordered = [...states].sort(
+    (a, b) => rolePriority(a.role) - rolePriority(b.role) || a.index - b.index,
+  );
+
+  for (const ship of ordered) {
+    const stype = normalizeShipType(ship.masterShip.type);
+    if (CARRIER_TYPES.has(stype)) {
+      fillCarrierOffensiveSlots(ship, pool, states);
+    } else {
+      fillSurfaceCoreSlots(ship, pool, mapId, states);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pass 4: e33 LoS Margin (max 1 radar per ship, no radar in carrier plane slots)
+// ---------------------------------------------------------------------------
+
+function isLosGear(equip: MasterEquipment): boolean {
+  if (equip.los <= 0) return false;
+  return (
+    isSeaplaneRecon(equip) ||
+    isCarrierRecon(equip) ||
+    equip.type === EQ_TYPE.SEAPLANE_BOMBER ||
+    isRadar(equip)
+  );
+}
+
+function estimateSingleEquipLosContribution(entry: PoolEntry, cn: 1 | 2 | 3 | 4): number {
+  const type = entry.master.type;
+  let weight = 0.6;
+  let impFactor = 0;
+
+  if (type === EQ_TYPE.RECON_SEAPLANE) {
+    weight = 1.2;
+    impFactor = 1.2;
+  } else if (type === EQ_TYPE.CARRIER_RECON || type === EQ_TYPE.CARRIER_RECON_II) {
+    weight = 1.0;
+    impFactor = 1.2;
+  } else if (type === EQ_TYPE.SEAPLANE_BOMBER) {
+    weight = 1.1;
+    impFactor = 1.15;
+  } else if (type === EQ_TYPE.SMALL_RADAR) {
+    weight = 0.6;
+    impFactor = 1.25;
+  } else if (type === EQ_TYPE.LARGE_RADAR || type === EQ_TYPE.LARGE_RADAR_II) {
+    weight = 0.6;
+    impFactor = 1.4;
+  }
+
+  return cn * weight * (entry.master.los + impFactor * Math.sqrt(entry.owned.stars));
+}
+
+function runPass4LosMargin(
+  states: MutableShipState[],
+  pool: UniqueEquipmentPool,
+  archetype: FleetArchetype,
+  hqLevel: number,
+  notes: string[],
+): void {
+  const req = archetype.losRequirement;
+  if (!req) return;
+
+  const { cn, minLos } = req;
+
+  let iterations = 0;
+  while (computeFleetLos(states, hqLevel, cn) < minLos && iterations < 40) {
+    iterations += 1;
+
+    interface LosMove {
+      ship: MutableShipState;
+      slot: number | 'ex';
+      entry: PoolEntry;
+      score: number;
+      replaceExisting?: PoolEntry;
+      replaceFromExSlot?: boolean;
+    }
+
+    let bestTier1Move: LosMove | null = null;
+    let bestTier2Move: LosMove | null = null;
+    let bestUpgradeMove: LosMove | null = null;
+    let bestTier3aMove: LosMove | null = null;
+    let bestTier3bMove: LosMove | null = null;
+
+    const fleetSaiunCount = countFleetSaiun(states);
+
+    for (const ship of states) {
+      const stype = normalizeShipType(ship.masterShip.type);
+      const isCarrier = CARRIER_TYPES.has(stype);
+      const shipEntries = getAllEquippedEntries(ship);
+      const radarCount = countShipRadars(ship);
+      const seaplaneReconCount = shipEntries.filter((x) => isSeaplaneRecon(x.master)).length;
+      const seaplaneBomberCount = shipEntries.filter(
+        (x) => x.master.type === EQ_TYPE.SEAPLANE_BOMBER,
+      ).length;
+      const shipCarrierReconCount = countShipCarrierRecons(ship);
+      const canPlaceCarrierReconSafely =
+        !isCarrier || hasBomberEquipped(ship) || countOpenPlaneSlots(ship) > 1;
+      const preserveAirRadar =
+        ship.role === 'aaci' ||
+        ship.masterShip.sclass === 54 ||
+        ship.masterShip.sclass === 99 ||
+        ship.masterShip.id === 428;
+
+      // ExSlot eligible radar (strictly only when radarCount === 0)
+      if (ship.ownedShip.hasExSlot && ship.exSlot === null && radarCount === 0) {
+        const exCandidate = pool.findBest(
+          (e) =>
+            isRadar(e.master) &&
+            isLosGear(e.master) &&
+            canShipEquipItem(ship.masterShip, e.master, true),
+          (e) => estimateSingleEquipLosContribution(e, cn),
+        );
+        if (exCandidate) {
+          const score = estimateSingleEquipLosContribution(exCandidate, cn) + 0.05;
+          if (!bestTier1Move || score > bestTier1Move.score) {
+            bestTier1Move = { ship, slot: 'ex', entry: exCandidate, score };
+          }
+        }
+      }
+
+      const openSlots = getOpenMainSlotIndices(ship, 'smallest');
+      if (openSlots.length > 0) {
+        const planeSlot = openSlots.find((idx) => getSlotSize(ship, idx) > 0);
+        const nonPlaneSlots = getOpenMainSlotIndices(ship, 'last').filter(
+          (idx) => !isCarrier || getSlotSize(ship, idx) <= 0,
+        );
+        const radarSlot = nonPlaneSlots[0];
+
+        // Tier 1: 1st Recon Seaplane, 1st Saiun (fleet), 1st Carrier Recon (carrier), 1st Radar, 1st Seaplane Bomber
+        const tier1Candidate = pool.findBest(
+          (e) => {
+            if (!isLosGear(e.master)) return false;
+            if (isSaiun(e.master) && fleetSaiunCount >= 1) return false;
+            if (isCarrierRecon(e.master)) {
+              if (shipCarrierReconCount >= 1) return false;
+              if (!canPlaceCarrierReconSafely) return false;
+            }
+            if (isSeaplaneRecon(e.master) && seaplaneReconCount >= 1) return false;
+            if (e.master.type === EQ_TYPE.SEAPLANE_BOMBER && seaplaneBomberCount >= 1) return false;
+            if (isRadar(e.master) && radarCount >= 1) return false;
+
+            const targetSlot = isAircraftEquipment(e.master) ? planeSlot : radarSlot;
+            if (targetSlot === undefined) return false;
+            return canEquipInMainSlot(ship, targetSlot, e.master);
+          },
+          (e) => estimateSingleEquipLosContribution(e, cn),
+        );
+
+        if (tier1Candidate) {
+          const chosenSlot = isAircraftEquipment(tier1Candidate.master) ? planeSlot : radarSlot;
+          if (chosenSlot !== undefined) {
+            const score = estimateSingleEquipLosContribution(tier1Candidate, cn);
+            if (!bestTier1Move || score > bestTier1Move.score) {
+              bestTier1Move = { ship, slot: chosenSlot, entry: tier1Candidate, score };
+            }
+          }
+        }
+
+        // Tier 2a: 2nd Recon Seaplane on 4-slot CA/CAV/CL/AV
+        if (
+          planeSlot !== undefined &&
+          seaplaneReconCount === 1 &&
+          ship.masterShip.slotCount >= 4 &&
+          (CA_TYPES.has(stype) || stype === 'CL' || stype === 'AV')
+        ) {
+          const tier2Candidate = pool.findBest(
+            (e) =>
+              isSeaplaneRecon(e.master) &&
+              isLosGear(e.master) &&
+              canEquipInMainSlot(ship, planeSlot, e.master),
+            (e) => estimateSingleEquipLosContribution(e, cn),
+          );
+          if (tier2Candidate) {
+            const score = estimateSingleEquipLosContribution(tier2Candidate, cn);
+            if (!bestTier2Move || score > bestTier2Move.score) {
+              bestTier2Move = { ship, slot: planeSlot, entry: tier2Candidate, score };
+            }
+          }
+        }
+      }
+
+      // Tier 2b: In-place upgrade of an already-equipped Radar or Recon Seaplane
+      for (let slotIdx = 0; slotIdx < ship.slots.length; slotIdx += 1) {
+        const current = ship.slots[slotIdx];
+        if (!current) continue;
+        const currIsRadar = isRadar(current.master);
+        const currIsRecon = isSeaplaneRecon(current.master);
+        if (!currIsRadar && !currIsRecon) continue;
+
+        const currVal = estimateSingleEquipLosContribution(current, cn);
+        const upgrade = pool.findBest(
+          (e) => {
+            if (currIsRadar && !isRadar(e.master)) return false;
+            if (currIsRadar && preserveAirRadar && isAirRadar(current.master) && !isAirRadar(e.master)) {
+              return false;
+            }
+            if (currIsRecon && !isSeaplaneRecon(e.master)) return false;
+            if (!canEquipInMainSlot(ship, slotIdx, e.master)) return false;
+            return estimateSingleEquipLosContribution(e, cn) > currVal + 0.05;
+          },
+          (e) => estimateSingleEquipLosContribution(e, cn) - currVal,
+        );
+        if (upgrade) {
+          const gain = estimateSingleEquipLosContribution(upgrade, cn) - currVal;
+          if (!bestUpgradeMove || gain > bestUpgradeMove.score) {
+            bestUpgradeMove = {
+              ship,
+              slot: slotIdx,
+              entry: upgrade,
+              score: gain,
+              replaceExisting: current,
+            };
+          }
+        }
+      }
+      if (ship.exSlot && isRadar(ship.exSlot.master)) {
+        const current = ship.exSlot;
+        const currVal = estimateSingleEquipLosContribution(current, cn);
+        const upgrade = pool.findBest(
+          (e) =>
+            isRadar(e.master) &&
+            (!preserveAirRadar || !isAirRadar(current.master) || isAirRadar(e.master)) &&
+            canShipEquipItem(ship.masterShip, e.master, true) &&
+            estimateSingleEquipLosContribution(e, cn) > currVal + 0.05,
+          (e) => estimateSingleEquipLosContribution(e, cn) - currVal,
+        );
+        if (upgrade) {
+          const gain = estimateSingleEquipLosContribution(upgrade, cn) - currVal;
+          if (!bestUpgradeMove || gain > bestUpgradeMove.score) {
+            bestUpgradeMove = {
+              ship,
+              slot: 'ex',
+              entry: upgrade,
+              score: gain,
+              replaceExisting: current,
+            };
+          }
+        }
+
+        // Tier 2c: Upgrade ExSlot radar into an open non-plane main slot
+        const openNonPlane = getOpenMainSlotIndices(ship, 'last').filter(
+          (idx) => !isCarrier || getSlotSize(ship, idx) <= 0,
+        );
+        if (openNonPlane.length > 0) {
+          const mainSlot = openNonPlane[0];
+          const mainUpgrade = pool.findBest(
+            (e) =>
+              isRadar(e.master) &&
+              (!preserveAirRadar || !isAirRadar(current.master) || isAirRadar(e.master)) &&
+              canEquipInMainSlot(ship, mainSlot, e.master) &&
+              estimateSingleEquipLosContribution(e, cn) > currVal + 0.05,
+            (e) => estimateSingleEquipLosContribution(e, cn) - currVal,
+          );
+          if (mainUpgrade) {
+            const gain = estimateSingleEquipLosContribution(mainUpgrade, cn) - currVal;
+            if (!bestUpgradeMove || gain > bestUpgradeMove.score) {
+              bestUpgradeMove = {
+                ship,
+                slot: mainSlot,
+                entry: mainUpgrade,
+                score: gain,
+                replaceExisting: current,
+                replaceFromExSlot: true,
+              };
+            }
+          }
+        }
+      }
+
+      // Tier 3a: Swap 3rd Torpedo on a 0-radar night-ci ship for 1st LoS Radar (keeps 2x Torp + Radar TCI)
+      if (!isCarrier && radarCount === 0) {
+        const torpIndices: number[] = [];
+        for (let slotIdx = 0; slotIdx < ship.slots.length; slotIdx += 1) {
+          if (ship.slots[slotIdx]?.master.type === EQ_TYPE.TORPEDO) {
+            torpIndices.push(slotIdx);
+          }
+        }
+        if (torpIndices.length >= 3) {
+          let weakIdx = torpIndices[0];
+          let weakEntry = ship.slots[weakIdx]!;
+          let weakScore = weakEntry.master.tp * 10 + weakEntry.owned.stars;
+          for (let i = 1; i < torpIndices.length; i += 1) {
+            const idx = torpIndices[i];
+            const candidate = ship.slots[idx]!;
+            const candidateScore = candidate.master.tp * 10 + candidate.owned.stars;
+            if (candidateScore < weakScore) {
+              weakIdx = idx;
+              weakEntry = candidate;
+              weakScore = candidateScore;
+            }
+          }
+          const radar = pool.findBest(
+            (e) =>
+              isRadar(e.master) &&
+              isLosGear(e.master) &&
+              canEquipInMainSlot(ship, weakIdx, e.master),
+            (e) => estimateSingleEquipLosContribution(e, cn),
+          );
+          if (radar) {
+            const gain =
+              estimateSingleEquipLosContribution(radar, cn) -
+              estimateSingleEquipLosContribution(weakEntry, cn);
+            if (gain > 0.05 && (!bestTier3aMove || gain > bestTier3aMove.score)) {
+              bestTier3aMove = {
+                ship,
+                slot: weakIdx,
+                entry: radar,
+                score: gain,
+                replaceExisting: weakEntry,
+              };
+            }
+          }
+        }
+      }
+
+      // Tier 3b: Last-resort non-core LoS swaps (SPF -> Recon Seaplane, or AP/Type3 Shell -> 1st Radar)
+      if (!isCarrier && seaplaneReconCount === 0) {
+        for (let slotIdx = 0; slotIdx < ship.slots.length; slotIdx += 1) {
+          const current = ship.slots[slotIdx];
+          if (!current || current.master.type !== EQ_TYPE.SEAPLANE_FIGHTER) continue;
+          const currVal = estimateSingleEquipLosContribution(current, cn);
+          const recon = pool.findBest(
+            (e) =>
+              isSeaplaneRecon(e.master) &&
+              isLosGear(e.master) &&
+              canEquipInMainSlot(ship, slotIdx, e.master) &&
+              estimateSingleEquipLosContribution(e, cn) > currVal + 0.5,
+            (e) => estimateSingleEquipLosContribution(e, cn) - currVal,
+          );
+          if (recon) {
+            const gain = estimateSingleEquipLosContribution(recon, cn) - currVal;
+            if (!bestTier3bMove || gain > bestTier3bMove.score) {
+              bestTier3bMove = {
+                ship,
+                slot: slotIdx,
+                entry: recon,
+                score: gain,
+                replaceExisting: current,
+              };
+            }
+          }
+        }
+      }
+      if (!isCarrier && radarCount === 0) {
+        for (let slotIdx = 0; slotIdx < ship.slots.length; slotIdx += 1) {
+          const current = ship.slots[slotIdx];
+          if (
+            !current ||
+            (current.master.type !== EQ_TYPE.AP_SHELL &&
+              current.master.type !== EQ_TYPE.TYPE3_SHELL)
+          ) {
+            continue;
+          }
+          const currVal = estimateSingleEquipLosContribution(current, cn);
+          const penalty = current.master.type === EQ_TYPE.TYPE3_SHELL ? 0.5 : 0;
+          const radar = pool.findBest(
+            (e) =>
+              isRadar(e.master) &&
+              isLosGear(e.master) &&
+              canEquipInMainSlot(ship, slotIdx, e.master) &&
+              estimateSingleEquipLosContribution(e, cn) > currVal + 0.05,
+            (e) => estimateSingleEquipLosContribution(e, cn) - currVal,
+          );
+          if (radar) {
+            const gain = estimateSingleEquipLosContribution(radar, cn) - currVal - penalty;
+            if (!bestTier3bMove || gain > bestTier3bMove.score) {
+              bestTier3bMove = {
+                ship,
+                slot: slotIdx,
+                entry: radar,
+                score: gain,
+                replaceExisting: current,
+              };
+            }
+          }
+        }
+      }
+    }
+
+    const bestMove =
+      bestTier1Move ?? bestTier2Move ?? bestUpgradeMove ?? bestTier3aMove ?? bestTier3bMove;
+    if (!bestMove) break;
+
+    if (bestMove.replaceExisting) {
+      if (bestMove.replaceFromExSlot || bestMove.slot === 'ex') {
+        bestMove.ship.exSlot = null;
+      } else {
+        bestMove.ship.slots[bestMove.slot] = null;
+      }
+      pool.release(bestMove.replaceExisting);
+    }
+
+    if (
+      !bestMove.replaceExisting &&
+      bestMove.slot !== 'ex' &&
+      isCarrierRecon(bestMove.entry.master) &&
+      CARRIER_TYPES.has(normalizeShipType(bestMove.ship.masterShip.type))
+    ) {
+      equipCarrierReconInSmallestSlot(
+        pool,
+        bestMove.ship,
+        bestMove.slot,
+        bestMove.entry.owned.instanceId,
+      );
+    } else {
+      equipInSlot(pool, bestMove.ship, bestMove.slot, bestMove.entry.owned.instanceId);
+    }
+  }
+
+  const finalLos = computeFleetLos(states, hqLevel, cn);
+  if (finalLos < minLos) {
+    notes.push(
+      `LoS (Cn=${cn}) below target: achieved ${finalLos.toFixed(1)} / required ${minLos}.`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pass 5: Filler Slots & Reinforcement Expansion
+// ---------------------------------------------------------------------------
+
 function fillExSlot(ship: MutableShipState, pool: UniqueEquipmentPool): void {
   if (!ship.ownedShip.hasExSlot || ship.exSlot !== null) return;
 
+  const stype = normalizeShipType(ship.masterShip.type);
+  const isCarrier = CARRIER_TYPES.has(stype);
+  const hasRadarAlready = countShipRadars(ship) > 0;
+  const currentEntries = getAllEquippedEntries(ship);
+  const mainGunCount = currentEntries.filter((e) => isMainGun(e.master)).length;
+  const secGunCount = currentEntries.filter((e) => isSecondaryGun(e.master)).length;
+
   const bestEx = pool.findBest(
-    (e) => canShipEquipItem(ship.masterShip, e.master, true),
+    (e) => {
+      if (!canShipEquipItem(ship.masterShip, e.master, true)) return false;
+      if (isAnyRadar(e.master) && hasRadarAlready) return false;
+      if (EX_8CM_HA_IDS.has(e.master.id) && isSecondaryGun(e.master)) {
+        // Never degrade a 2-Main-Gun ship or interfere with existing secondary setups
+        return mainGunCount === 1 && secGunCount === 0;
+      }
+      return true;
+    },
     (e) => {
       const t = e.master.type;
-      let priority = 0;
-      if (t === EQ_TYPE.SKILLED_LOOKOUT && ship.role === 'night-ci') {
-        priority = 120;
-      } else if (t === EQ_TYPE.SMALL_RADAR || t === EQ_TYPE.SUB_RADAR) {
-        priority = 90;
-      } else if (t === EQ_TYPE.AA_GUN) {
-        priority = 80;
-      } else if (t === EQ_TYPE.SKILLED_LOOKOUT) {
-        priority = 70;
-      } else if (t === EQ_TYPE.BULGE_M || t === EQ_TYPE.BULGE_L) {
-        priority = 65;
-      } else if (t === EQ_TYPE.ENGINE) {
-        priority = 50;
-      } else if (t === EQ_TYPE.REPAIR) {
-        priority = 40;
+      let priority = 10;
+
+      if (isCarrier) {
+        if (t === EQ_TYPE.AVIATION_PERSONNEL && EX_DECK_PERSONNEL_IDS.has(e.master.id)) {
+          priority = 130;
+        } else if (t === EQ_TYPE.AA_GUN) {
+          priority = 90;
+        } else if (t === EQ_TYPE.SKILLED_LOOKOUT) {
+          priority = 70;
+        } else if (t === EQ_TYPE.BULGE_M || t === EQ_TYPE.BULGE_L) {
+          priority = 65;
+        } else if (t === EQ_TYPE.ENGINE) {
+          priority = 50;
+        } else if (t === EQ_TYPE.REPAIR) {
+          priority = 40;
+        }
+      } else if (ship.role === 'night-ci') {
+        if (t === EQ_TYPE.SKILLED_LOOKOUT) {
+          priority = 120;
+        } else if (t === EQ_TYPE.SMALL_RADAR || t === EQ_TYPE.SUB_RADAR) {
+          priority = 90;
+        } else if (t === EQ_TYPE.AA_GUN) {
+          priority = 80;
+        } else if (t === EQ_TYPE.BULGE_M || t === EQ_TYPE.BULGE_L) {
+          priority = 65;
+        } else if (t === EQ_TYPE.ENGINE) {
+          priority = 50;
+        } else if (t === EQ_TYPE.REPAIR) {
+          priority = 40;
+        }
       } else {
-        priority = 10;
+        if (
+          t === EQ_TYPE.SMALL_RADAR ||
+          t === EQ_TYPE.LARGE_RADAR_II ||
+          t === EQ_TYPE.SUB_RADAR
+        ) {
+          priority = 95;
+        } else if (t === EQ_TYPE.SKILLED_LOOKOUT) {
+          priority = 82;
+        } else if (t === EQ_TYPE.AA_GUN) {
+          priority = 80;
+        } else if (t === EQ_TYPE.BULGE_M || t === EQ_TYPE.BULGE_L) {
+          priority = 65;
+        } else if (t === EQ_TYPE.ENGINE) {
+          priority = 50;
+        } else if (t === EQ_TYPE.REPAIR) {
+          priority = 40;
+        }
       }
+
       return (
         priority +
         e.master.aa * 2 +
@@ -2040,36 +2777,154 @@ function fillExSlot(ship: MutableShipState, pool: UniqueEquipmentPool): void {
   }
 }
 
-function runPass5OffensiveAndExSlots(
+function runPass5FillerAndExSlots(
   states: MutableShipState[],
   pool: UniqueEquipmentPool,
   mapId: MapId,
 ): void {
-  const rolePriority = (role: ShipRole): number => {
-    if (role === 'carrier') return 0;
-    if (role === 'night-ci' || role === 'torpedo') return 1;
+  const isInstallationMap = INSTALLATION_MAPS.has(mapId);
+  const subMap = hasSubNodesOnMap(mapId);
+
+  // Fill unlocked exSlots first in specialist priority order so carriers claim
+  // Skilled Deck Personnel and night-ci ships claim Skilled Lookouts in ExSlot
+  // before generic main-slot fillers can consume them.
+  const exPriority = (ship: MutableShipState): number => {
+    const stype = normalizeShipType(ship.masterShip.type);
+    if (CARRIER_TYPES.has(stype)) return 0;
+    if (ship.role === 'night-ci') return 1;
     return 2;
   };
-
-  const ordered = [...states].sort(
-    (a, b) => rolePriority(a.role) - rolePriority(b.role) || a.index - b.index,
+  const exOrdered = [...states].sort(
+    (a, b) => exPriority(a) - exPriority(b) || a.index - b.index,
   );
-
-  for (const ship of ordered) {
-    const stype = normalizeShipType(ship.masterShip.type);
-    if (CARRIER_TYPES.has(stype)) {
-      fillCarrierOffensiveSlots(ship, pool, states);
-    } else {
-      fillSurfaceOffensiveSlots(ship, pool, mapId);
-      if (ship.role === 'night-ci') {
-        fillExSlot(ship, pool);
-      }
-    }
+  for (const ship of exOrdered) {
+    fillExSlot(ship, pool);
   }
 
-  // Fill remaining unlocked exSlots across the fleet
   for (const ship of states) {
-    fillExSlot(ship, pool);
+    const stype = normalizeShipType(ship.masterShip.type);
+    const isCarrier = CARRIER_TYPES.has(stype);
+
+    if (isCarrier) {
+      // Fill only 0-plane open slots on carriers with non-aircraft Radar (max 1) or Secondary Gun
+      for (const slotIdx of getOpenMainSlotIndices(ship, 'first')) {
+        if (getSlotSize(ship, slotIdx) > 0) continue;
+        const radarCount = countShipRadars(ship);
+        const fallback = pool.findBest(
+          (e) =>
+            canEquipInMainSlot(ship, slotIdx, e.master) &&
+            ((isRadar(e.master) && radarCount === 0) || isSecondaryGun(e.master)),
+          (e) =>
+            (isRadar(e.master) ? 50 : 0) +
+            e.master.fp * 4 +
+            e.master.acc * 3 +
+            e.master.los +
+            e.owned.stars,
+        );
+        if (fallback) {
+          equipInSlot(pool, ship, slotIdx, fallback.owned.instanceId);
+        }
+      }
+      continue;
+    }
+
+    if (SUB_TYPES.has(stype)) continue;
+
+    for (const slotIdx of getOpenMainSlotIndices(ship, 'first')) {
+      const currentEntries = getAllEquippedEntries(ship);
+      const radarCount = countShipRadars(ship);
+      const mainGunCount = currentEntries.filter((e) => isMainGun(e.master)).length;
+      const secGunCount = currentEntries.filter((e) => isSecondaryGun(e.master)).length;
+      const hasMidgetSub = currentEntries.some((e) => e.master.type === EQ_TYPE.MIDGET_SUB);
+      const hasSonar = currentEntries.some((e) => isSonar(e.master));
+      const forbidTorpedo = mainGunCount >= 1 || secGunCount >= 1 || stype === 'CLT';
+      const fleetStarShells = countFleetStarShells(states);
+      const fleetSearchlights = countFleetSearchlights(states);
+      const isNightCi = ship.role === 'night-ci';
+
+      const filler = pool.findBest(
+        (e) => {
+          if (!canEquipInMainSlot(ship, slotIdx, e.master)) return false;
+          if (isRadar(e.master) && radarCount >= 1) return false;
+          if (e.master.type === EQ_TYPE.MIDGET_SUB && hasMidgetSub) return false;
+          if (isMainGun(e.master) && (mainGunCount >= 2 || isNightCi)) return false;
+          if (e.master.type === EQ_TYPE.ENGINE || e.master.type === EQ_TYPE.DRUM) return false;
+          if (e.master.type === EQ_TYPE.TORPEDO && forbidTorpedo) return false;
+          if (e.master.type === EQ_TYPE.TYPE3_SHELL && !isInstallationMap) return false;
+          if (e.master.type === EQ_TYPE.STAR_SHELL && fleetStarShells >= 1) return false;
+          if (isSearchlight(e.master) && fleetSearchlights >= 1) return false;
+
+          return (
+            isRadar(e.master) ||
+            e.master.type === EQ_TYPE.AAFD ||
+            e.master.type === EQ_TYPE.STAR_SHELL ||
+            e.master.type === EQ_TYPE.SEARCHLIGHT_S ||
+            e.master.type === EQ_TYPE.SEARCHLIGHT_L ||
+            e.master.type === EQ_TYPE.SKILLED_LOOKOUT ||
+            e.master.type === EQ_TYPE.TORPEDO ||
+            e.master.type === EQ_TYPE.TYPE3_SHELL ||
+            isSonar(e.master) ||
+            isDepthCharge(e.master) ||
+            e.master.type === EQ_TYPE.AA_GUN ||
+            e.master.type === EQ_TYPE.SEAPLANE_BOMBER ||
+            (mainGunCount === 0 && !isNightCi && isSecondaryGun(e.master))
+          );
+        },
+        (e) => {
+          let bonus = 0;
+          if (stype === 'AV' && e.master.type === EQ_TYPE.SEAPLANE_BOMBER && getSlotSize(ship, slotIdx) > 0) {
+            bonus += 65;
+          }
+          if (
+            subMap &&
+            !hasSonar &&
+            isSmallSonar(e.master) &&
+            (stype === 'DD' || stype === 'CL' || stype === 'CLT' || stype === 'CT')
+          ) {
+            bonus += 60;
+          }
+          if (isRadar(e.master) && radarCount === 0) {
+            bonus += 45;
+          }
+          if (e.master.type === EQ_TYPE.AAFD && ship.masterShip.sclass === 54) {
+            bonus += 42;
+          }
+          if (e.master.type === EQ_TYPE.TYPE3_SHELL && isInstallationMap) {
+            bonus += 55;
+          }
+          if (e.master.type === EQ_TYPE.SEAPLANE_BOMBER && (stype === 'CAV' || stype === 'BBV')) {
+            bonus += 35;
+          }
+          if (
+            e.master.type === EQ_TYPE.STAR_SHELL ||
+            e.master.type === EQ_TYPE.SEARCHLIGHT_S ||
+            e.master.type === EQ_TYPE.SEARCHLIGHT_L ||
+            e.master.type === EQ_TYPE.SKILLED_LOOKOUT
+          ) {
+            bonus += isNightCi ? 48 : 32;
+          }
+          if (isSonar(e.master) && (stype === 'DD' || stype === 'CL' || stype === 'DE')) {
+            bonus += hasSonar ? 10 : 25;
+          }
+          if (e.master.type === EQ_TYPE.AA_GUN) bonus += 20;
+          if (e.master.type === EQ_TYPE.TORPEDO) bonus += isNightCi ? 25 : 15;
+          return (
+            bonus +
+            e.master.fp * 4 +
+            e.master.tp * 3 +
+            e.master.acc * 3 +
+            e.master.aa * 2 +
+            e.master.asw * 2 +
+            e.master.los +
+            e.owned.stars
+          );
+        },
+      );
+
+      if (filler) {
+        equipInSlot(pool, ship, slotIdx, filler.owned.instanceId);
+      }
+    }
   }
 }
 
@@ -2141,7 +2996,7 @@ function finalizeFleetCandidatePlan(params: {
       if (master.type === EQ_TYPE.LANDING_CRAFT || master.type === EQ_TYPE.LANDING_TANK) {
         daihatsu += 1;
       }
-      if (isRadar(master) || master.type === EQ_TYPE.SUB_RADAR) hasRadar = true;
+      if (isAnyRadar(master)) hasRadar = true;
       if (isSurfaceRadar(master)) hasSurfaceRadarFlag = true;
       if (master.type === EQ_TYPE.SEAPLANE_BOMBER || master.type === EQ_TYPE.SEAPLANE_FIGHTER) {
         hasSeaplane = true;
@@ -2239,12 +3094,14 @@ export function solveFleetEquipment(params: SolveFleetEquipmentParams): FleetCan
     exSlot: null,
   }));
 
-  // Execute the 5-pass Constraint-First Greedy Solver
+  const phase = constraints?.phase ?? archetype.phase;
+
+  // Execute the reordered 5-pass Constraint-First Solver
   runPass1RoutingGear(states, pool, archetype, notes);
   runPass2AirPower(states, pool, targetAirPower, notes);
-  runPass3LosMargin(states, pool, archetype, hqLevel, notes);
-  runPass4OaswAndAaci(states, pool, mapId);
-  runPass5OffensiveAndExSlots(states, pool, mapId);
+  runPass3CombatRolesAndLoadouts(states, pool, mapId, targetAirPower, phase);
+  runPass4LosMargin(states, pool, archetype, hqLevel, notes);
+  runPass5FillerAndExSlots(states, pool, mapId);
 
   return finalizeFleetCandidatePlan({
     mapId,
@@ -2362,7 +3219,8 @@ export function evaluateEquippedFleet(params: SolveFleetEquipmentParams): FleetC
 }
 
 /**
- * Validates a `FleetCandidatePlan` against KanColle `Help:Equipment_Setup` rules.
+ * Validates a `FleetCandidatePlan` against KanColle `Help:Equipment_Setup` rules
+ * and Phase 8 smart-solver invariants.
  * Returns an empty array when valid, or a list of human-readable violation strings.
  */
 export function validateEquipmentSetupRules(
@@ -2373,9 +3231,13 @@ export function validateEquipmentSetupRules(
   let fleetSaiunCount = 0;
 
   for (const ship of plan.ships) {
+    const stype = normalizeShipType(ship.masterShip.type);
+    const isCarrier = CARRIER_TYPES.has(stype);
     let carrierReconCount = 0;
     let mainGunCount = 0;
     let torpedoCount = 0;
+    let radarCount = 0;
+    let midgetSubCount = 0;
 
     for (let slotIdx = 0; slotIdx < ship.slots.length; slotIdx += 1) {
       const item = ship.slots[slotIdx];
@@ -2395,6 +3257,12 @@ export function validateEquipmentSetupRules(
         );
       }
 
+      if (violatesSlotRestriction(ship.masterShip, slotIdx, master.type)) {
+        violations.push(
+          `${ship.masterShip.name} slot ${slotIdx + 1} restricts ${master.name} (type ${master.type}).`,
+        );
+      }
+
       const slotSize = ship.masterShip.slots[slotIdx] ?? 0;
       if (isAircraftEquipment(master) && slotSize <= 0) {
         violations.push(
@@ -2402,10 +3270,18 @@ export function validateEquipmentSetupRules(
         );
       }
 
+      if (isCarrier && isRadar(master) && slotSize > 0) {
+        violations.push(
+          `${ship.masterShip.name} places radar ${master.name} in non-zero plane slot ${slotIdx + 1} ([${slotSize}]).`,
+        );
+      }
+
       if (isSaiun(master)) fleetSaiunCount += 1;
       if (isCarrierRecon(master)) carrierReconCount += 1;
       if (isMainGun(master)) mainGunCount += 1;
       if (isTorpedo(master)) torpedoCount += 1;
+      if (isAnyRadar(master)) radarCount += 1;
+      if (master.type === EQ_TYPE.MIDGET_SUB) midgetSubCount += 1;
     }
 
     if (ship.exSlot) {
@@ -2424,12 +3300,26 @@ export function validateEquipmentSetupRules(
         if (isCarrierRecon(master)) carrierReconCount += 1;
         if (isMainGun(master)) mainGunCount += 1;
         if (isTorpedo(master)) torpedoCount += 1;
+        if (isAnyRadar(master)) radarCount += 1;
+        if (master.type === EQ_TYPE.MIDGET_SUB) midgetSubCount += 1;
       }
     }
 
     if (carrierReconCount > 1) {
       violations.push(
         `${ship.masterShip.name} equips ${carrierReconCount} Carrier Recons (max 1 per carrier).`,
+      );
+    }
+
+    if (radarCount > 1) {
+      violations.push(
+        `${ship.masterShip.name} equips ${radarCount} Radars (max 1 per ship).`,
+      );
+    }
+
+    if (midgetSubCount > 1) {
+      violations.push(
+        `${ship.masterShip.name} equips ${midgetSubCount} Midget Subs (max 1 per ship).`,
       );
     }
 
@@ -2450,4 +3340,3 @@ export function validateEquipmentSetupRules(
 
   return violations;
 }
-
