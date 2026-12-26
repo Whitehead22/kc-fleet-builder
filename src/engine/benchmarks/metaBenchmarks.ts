@@ -19,7 +19,9 @@ export const META_BENCHMARK_MAPS: readonly MapId[] = [
   '1-5',
   '2-5',
   '3-2',
+  '3-5',
   '4-4',
+  '4-5',
   '6-5',
   '7-1',
 ];

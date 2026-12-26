@@ -76,6 +76,37 @@ describe('enemyComps', () => {
     expect(boss65.length).toBeGreaterThan(0);
     expect(boss65[0]?.escortShipIds?.length).toBeGreaterThan(0);
     expect(boss65[0]?.formation).toBe(13);
+
+    // Verify 3-5 legacy Phase 1 key A -> B remapping
+    expect(enemyCatalog['3-5'].B).toBeDefined();
+    expect(enemyCatalog['3-5'].B.length).toBeGreaterThan(0);
+    expect(enemyCatalog['3-5'].A).toBeUndefined();
+  });
+
+  it('remaps 3-5.A to 3-5.B without mutating caller input objects', () => {
+    const callerInput: Partial<Record<MapId, Record<string, EnemyCompEntry[]>>> = {
+      '3-5': {
+        A: [{ shipIds: [1522, 1516, 1515], formation: 1, weight: 1 }],
+        D: [{ shipIds: [1527, 1522, 1516], formation: 1, weight: 1 }],
+      },
+    };
+    const merged = createEnemyCompsCatalog(callerInput);
+    expect(merged['3-5'].B).toHaveLength(1);
+    expect(merged['3-5'].A).toBeUndefined();
+    expect(callerInput['3-5']?.A).toHaveLength(1);
+    expect(callerInput['3-5']?.B).toBeUndefined();
+
+    // If 3-5.B already exists, keep B and still delete A
+    const callerWithBoth: Partial<Record<MapId, Record<string, EnemyCompEntry[]>>> = {
+      '3-5': {
+        A: [{ shipIds: [1501], formation: 1, weight: 1 }],
+        B: [{ shipIds: [1522], formation: 2, weight: 1 }],
+      },
+    };
+    const mergedBoth = createEnemyCompsCatalog(callerWithBoth);
+    expect(mergedBoth['3-5'].B[0]?.shipIds).toEqual([1522]);
+    expect(mergedBoth['3-5'].A).toBeUndefined();
+    expect(callerWithBoth['3-5']?.A).toHaveLength(1);
   });
 
   it('uses valid Abyssal ship IDs present in master-ships.json for 7-3, 7-4, and 7-5 fallbacks', () => {
@@ -133,8 +164,8 @@ describe('enemyComps', () => {
       { mapId: '3-4', nodes: Object.keys(enemyCatalog['3-4']), minPeak: 50 },
       { mapId: '4-4', nodes: Object.keys(enemyCatalog['4-4']), minPeak: 50 },
       { mapId: '5-5', nodes: Object.keys(enemyCatalog['5-5']), minPeak: 150 },
-      { mapId: '7-4', nodes: ['A', 'B', 'E', 'J', 'L', 'P'], minPeak: 100 },
-      { mapId: '7-5', nodes: ['A', 'B', 'C', 'F', 'M', 'R', 'T'], minPeak: 80 },
+      { mapId: '7-4', nodes: ['B', 'D', 'E', 'J', 'M', 'P'], minPeak: 100 },
+      { mapId: '7-5', nodes: ['A', 'B', 'C', 'M', 'R', 'T'], minPeak: 80 },
     ];
 
     for (const { mapId, nodes, minPeak } of carrierRoutes) {
@@ -236,16 +267,16 @@ describe('enemyComps', () => {
     expect(nodes65[4]?.fleetEComps?.[0]?.fleet.shipsC?.length).toBeGreaterThan(0);
     expect(nodes65[4]?.fleetEComps?.[0]?.fleet.combineType).toBe(1);
 
-    // 7-4 route includes air-raid node L and sub nodes B, E, J
+    // 7-4 Phase 2 route includes air-raid nodes E, M and sub nodes B, G
     const map74 = getMapRouting('7-4');
     const nodes74 = buildSimNodesForRoute(
       '7-4',
-      ['START', 'A', 'B', 'E', 'J', 'L', 'P'],
+      ['START', 'B', 'E', 'G', 'J', 'M', 'P'],
       map74,
       enemyCatalog,
     );
     expect(nodes74).toHaveLength(6);
-    const airRaidNode = nodes74.find((n) => n.label === 'L');
+    const airRaidNode = nodes74.find((n) => n.label === 'M');
     expect(airRaidNode?.airRaid).toBe(true);
     expect(airRaidNode?.formationOverride).toBe(3);
 

@@ -50,11 +50,13 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '1-2': [
-    curated('1-2', '1cl-4dd', 'Guaranteed North (1CL 4DD)', ['CL', 'DD', 'DD', 'DD', 'DD'], {
+    curated('1-2', '1cl-4dd', 'Guaranteed North Fast (1CL 4DD)', ['CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+      requiresFast: true,
     }),
-    curated('1-2', '5dd', 'Guaranteed North Destroyers (5DD)', ['DD', 'DD', 'DD', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+    curated('1-2', '4dd', 'Guaranteed North Fast (4DD)', ['DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'night-ci', 'night-ci'],
+      requiresFast: true,
     }),
   ],
   '1-3': [
@@ -126,11 +128,14 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '2-4': [
-    curated('2-4', '1cvl-1cl-4dd', 'Guaranteed Light Route (1CVL 1CL 4DD)', ['CVL', 'CL', 'DD', 'DD', 'DD', 'DD'], {
-      preferredRoles: ['carrier', 'shelling', 'aaci', 'shelling', 'night-ci', 'night-ci'],
+    curated('2-4', '1cav-1cl-4dd', 'Guaranteed Light Route (1CAV 1CL 4DD)', ['CAV', 'CL', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'aaci', 'shelling', 'night-ci', 'night-ci'],
     }),
-    curated('2-4', '1cvl-1cl-3dd-1de', 'Light Escort Variant (1CVL 1CL 3DD 1DE)', ['CVL', 'CL', 'DD', 'DD', 'DD', 'DE'], {
-      preferredRoles: ['carrier', 'shelling', 'aaci', 'night-ci', 'night-ci', 'oasw'],
+    curated('2-4', '1fbb-1cv-1cvl-1cl-2dd', 'Balanced Strike (1FBB 1CV 1CVL 1CL 2DD)', ['FBB', 'CV', 'CVL', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'carrier', 'shelling', 'aaci', 'night-ci'],
+    }),
+    curated('2-4', '2cvl-1cav-1cl-2dd', 'Light Carrier Cruiser (2CVL 1CAV 1CL 2DD)', ['CVL', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
     }),
   ],
   '2-5': [
@@ -139,13 +144,13 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       requiresFast: true,
       losRequirement: { cn: 1, minLos: 34 },
     }),
-    curated('2-5', '2cvl-2ca-2dd', 'Fast Cruiser Carrier (2CVL 2CA 2DD)', ['CVL', 'CVL', 'CA', 'CA', 'DD', 'DD'], {
+    curated('2-5', '2cvl-1cl-3dd', 'Fast Light Carrier (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
       requiresFast: true,
       losRequirement: { cn: 1, minLos: 34 },
     }),
-    curated('2-5', '2cvl-1cl-3dd', 'Fast Light Carrier (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
-      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+    curated('2-5', '1cvl-1ca-1cl-3dd', 'Fast Carrier Cruiser (1CVL 1CA 1CL 3DD)', ['CVL', 'CA', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
       requiresFast: true,
       losRequirement: { cn: 1, minLos: 34 },
     }),
@@ -173,21 +178,32 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       requiresFast: true,
       minSurfaceRadars: 1,
     }),
+    curated('3-2', '6dd-fast-radar', 'Fast Destroyers + Surface Radar (6DD)', ['DD', 'DD', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      minSurfaceRadars: 1,
+    }),
   ],
   '3-3': [
-    curated('3-3', '1cv-1cvl-1cl-3dd', 'Shortest Carrier Sweep (1CV 1CVL 1CL 3DD)', ['CV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+    curated('3-3', '1cv-1cvl-1ca-1cl-2dd', 'Shortest Carrier Cruiser (1CV 1CVL 1CA 1CL 2DD)', ['CV', 'CVL', 'CA', 'CL', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
     }),
-    curated('3-3', '2cv-1cl-3dd', 'Double Standard Carrier (2CV 1CL 3DD)', ['CV', 'CV', 'CL', 'DD', 'DD', 'DD'], {
+    curated('3-3', '1cv-1cvl-1cl-3dd', 'Shortest Carrier Escort (1CV 1CVL 1CL 3DD)', ['CV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+    }),
+    curated('3-3', '1cv-1cvl-1cav-1cl-2dd', 'Shortest Carrier CAV (1CV 1CVL 1CAV 1CL 2DD)', ['CV', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'night-ci', 'night-ci'],
     }),
   ],
   '3-4': [
-    curated('3-4', '2cv-2cvl-1cl-1dd', '4-Carrier Strike (2CV 2CVL 1CL 1DD)', ['CV', 'CV', 'CVL', 'CVL', 'CL', 'DD'], {
-      preferredRoles: ['carrier', 'carrier', 'carrier', 'carrier', 'shelling', 'aaci'],
+    curated('3-4', '2cv-2cvl-1av-1cl', 'Quasi-North 4-Carrier (2CV 2CVL 1AV 1CL)', ['CV', 'CV', 'CVL', 'CVL', 'AV', 'CL'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'carrier', 'transport', 'shelling'],
     }),
-    curated('3-4', '1fbb-2cv-1ca-2dd', 'Balanced Heavy (1FBB 2CV 1CA 2DD)', ['FBB', 'CV', 'CV', 'CA', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'carrier', 'carrier', 'shelling', 'aaci', 'night-ci'],
+    curated('3-4', '2cv-1cvl-1av-1cl-1dd', 'Quasi-North Balanced (2CV 1CVL 1AV 1CL 1DD)', ['CV', 'CV', 'CVL', 'AV', 'CL', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'carrier', 'transport', 'shelling', 'aaci'],
+    }),
+    curated('3-4', '1cav-2cl-3dd', 'Light Surface Route (1CAV 2CL 3DD)', ['CAV', 'CL', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'night-ci', 'night-ci'],
     }),
   ],
   '3-5': [
@@ -201,7 +217,7 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
     curated('3-5', 'north-heavy', 'North Hoppo Heavy (1FBB 2CV 2CA 1CAV)', ['FBB', 'CV', 'CV', 'CA', 'CA', 'CAV'], {
       preferredRoles: ['shelling', 'carrier', 'carrier', 'aaci', 'shelling', 'shelling'],
-      losRequirement: { cn: 4, minLos: 28 },
+      losRequirement: { cn: 4, minLos: 40 },
     }),
   ],
 
@@ -225,11 +241,14 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '4-3': [
-    curated('4-3', '1fbb-1cv-2ca-2dd', 'Standard Strike (1FBB 1CV 2CA 2DD)', ['FBB', 'CV', 'CA', 'CA', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'carrier', 'shelling', 'shelling', 'oasw', 'night-ci'],
+    curated('4-3', '2cv-1ca-1cl-2dd', 'Standard 2-Carrier Strike (2CV 1CA 1CL 2DD)', ['CV', 'CV', 'CA', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
     }),
     curated('4-3', '2cvl-1cl-3dd', 'Light Carrier Strike (2CVL 1CL 3DD)', ['CVL', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'carrier', 'oasw', 'oasw', 'night-ci', 'night-ci'],
+    }),
+    curated('4-3', '1cv-1cvl-1cav-1cl-2dd', 'Carrier Cruiser Strike (1CV 1CVL 1CAV 1CL 2DD)', ['CV', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
     }),
   ],
   '4-4': [
@@ -245,9 +264,16 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       preferredRoles: ['speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost'],
       requiresFast: true,
       requiresFastPlus: true,
+      losRequirement: { cn: 2, minLos: 70 },
     }),
     curated('4-5', 'standard-heavy', 'Standard Heavy (1FBB 2CV 2CA 1DD)', ['FBB', 'CV', 'CV', 'CA', 'CA', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'carrier', 'shelling', 'shelling', 'aaci'],
+      losRequirement: { cn: 2, minLos: 70 },
+    }),
+    curated('4-5', '1fbb-1cv-1cl-3dd', 'Fast Light Strike (1FBB 1CV 1CL 3DD)', ['FBB', 'CV', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'shelling', 'aaci', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 70 },
     }),
   ],
 
@@ -261,6 +287,9 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     curated('5-1', '2fbb-2ca-2dd', 'Surface Heavy (2FBB 2CA 2DD)', ['FBB', 'FBB', 'CA', 'CA', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'oasw', 'night-ci'],
     }),
+    curated('5-1', '1fbb-1cav-1cl-3dd', 'Light Surface (1FBB 1CAV 1CL 3DD)', ['FBB', 'CAV', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'oasw', 'oasw', 'night-ci', 'night-ci'],
+    }),
   ],
   '5-2': [
     curated('5-2', 'fast-2cv-1cvl-1fbb-2dd', 'Fast Shortest (1FBB 2CV 1CVL 2DD)', ['FBB', 'CV', 'CV', 'CVL', 'DD', 'DD'], {
@@ -268,22 +297,29 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       requiresFast: true,
       losRequirement: { cn: 2, minLos: 70 },
     }),
-    curated('5-2', 'fast-2cv-1fbb-1ca-2dd', 'Fast Cruiser Variant (1FBB 2CV 1CA 2DD)', ['FBB', 'CV', 'CV', 'CA', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'carrier', 'carrier', 'shelling', 'aaci', 'night-ci'],
+    curated('5-2', 'fast-2cv-2ca-2dd', 'Fast Carrier Cruiser (2CV 2CA 2DD)', ['CV', 'CV', 'CA', 'CA', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 70 },
+    }),
+    curated('5-2', 'fast-1cv-1cvl-2cav-2dd', 'Fast Mixed Carrier (1CV 1CVL 2CAV 2DD)', ['CV', 'CVL', 'CAV', 'CAV', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
       requiresFast: true,
       losRequirement: { cn: 2, minLos: 70 },
     }),
   ],
   '5-3': [
-    curated('5-3', 'fast-3ca-1cl-2dd', 'Fast Night Cruisers (3CA 1CL 2DD)', ['CA', 'CA', 'CA', 'CL', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'shelling', 'night-ci', 'shelling', 'night-ci', 'night-ci'],
+    curated('5-3', 'fast-2ca-1cl-3dd', 'Fast Night Cruisers (2CA 1CL 3DD)', ['CA', 'CA', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'night-ci', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       requiresFast: true,
-      losRequirement: { cn: 1, minLos: 14 },
     }),
     curated('5-3', 'fast-1fbb-2ca-1cl-2dd', 'Fast Battleship Night (1FBB 2CA 1CL 2DD)', ['FBB', 'CA', 'CA', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'night-ci', 'shelling', 'night-ci', 'night-ci'],
       requiresFast: true,
-      losRequirement: { cn: 1, minLos: 14 },
+    }),
+    curated('5-3', 'fast-1cl-4dd', 'Fast Torpedo Squadron (1CL 4DD)', ['CL', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'night-ci', 'night-ci', 'night-ci', 'night-ci'],
+      requiresFast: true,
     }),
   ],
   '5-4': [
@@ -299,8 +335,8 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '5-5': [
-    curated('5-5', 'central-fast', 'Central Fast (1FBB 2CV 1CL 2DD)', ['FBB', 'CV', 'CV', 'CL', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'carrier', 'carrier', 'oasw', 'oasw', 'night-ci'],
+    curated('5-5', 'central-fast', 'Central Fast (1FBB 1CVL 1CAV 1CL 2DD)', ['FBB', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
       requiresFast: true,
       losRequirement: { cn: 2, minLos: 66 },
     }),
@@ -308,9 +344,14 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       preferredRoles: ['shelling', 'shelling', 'oasw', 'oasw', 'night-ci', 'night-ci'],
       losRequirement: { cn: 2, minLos: 66 },
     }),
+    curated('5-5', 'south-carrier', 'South Carrier (1FBB 2CV 1CL 2DD)', ['FBB', 'CV', 'CV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'carrier', 'carrier', 'oasw', 'oasw', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 2, minLos: 80 },
+    }),
     curated('5-5', 'north-heavy', 'North Heavy (2BB 2CV 1CL 1DD)', ['BB', 'BB', 'CV', 'CV', 'CL', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'carrier', 'carrier', 'oasw', 'night-ci'],
-      losRequirement: { cn: 2, minLos: 66 },
+      losRequirement: { cn: 2, minLos: 80 },
     }),
   ],
 
@@ -318,9 +359,13 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
   // WORLD 6
   // ---------------------------------------------------------------------------
   '6-1': [
-    curated('6-1', 'as-3ss-cl-dd', 'Taigei Submarine Route (1AS 3SS 1CL 1DD)', ['AS', 'SS', 'SS', 'SS', 'CL', 'DD'], {
-      preferredRoles: ['transport', 'torpedo', 'torpedo', 'torpedo', 'shelling', 'aaci'],
-      losRequirement: { cn: 4, minLos: 36 },
+    curated('6-1', 'as-4ss-1cl', 'Taigei Submarine Route (1AS 4SS 1CL)', ['AS', 'SS', 'SS', 'SS', 'SS', 'CL'], {
+      preferredRoles: ['transport', 'torpedo', 'torpedo', 'torpedo', 'torpedo', 'shelling'],
+      losRequirement: { cn: 4, minLos: 25 },
+    }),
+    curated('6-1', 'as-3ss-2dd', 'Taigei Escort Submarine Route (1AS 3SS 2DD)', ['AS', 'SS', 'SS', 'SS', 'DD', 'DD'], {
+      preferredRoles: ['transport', 'torpedo', 'torpedo', 'torpedo', 'aaci', 'night-ci'],
+      losRequirement: { cn: 4, minLos: 25 },
     }),
     curated('6-1', 'cv-cl-clt-3ss', 'Carrier Submarine Route (1CV 1CL 1CLT 3SS)', ['CV', 'CL', 'CLT', 'SS', 'SS', 'SS'], {
       preferredRoles: ['carrier', 'shelling', 'torpedo', 'torpedo', 'torpedo', 'torpedo'],
@@ -330,10 +375,14 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
   '6-2': [
     curated('6-2', '1bb-1cv-1ca-1cl-2dd', '3-Battle MS Route (1BB 1CV 1CA 1CL 2DD)', ['BB', 'CV', 'CA', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'shelling', 'shelling', 'aaci', 'night-ci'],
-      losRequirement: { cn: 3, minLos: 32 },
+      losRequirement: { cn: 3, minLos: 50 },
     }),
-    curated('6-2', '2bb-1ca-1cl-2dd', '3-Battle Surface Heavy (2BB 1CA 1CL 2DD)', ['BB', 'BB', 'CA', 'CL', 'DD', 'DD'], {
+    curated('6-2', '2bb-1ca-1cl-2dd', '4-Battle Surface Route (2BB 1CA 1CL 2DD)', ['BB', 'BB', 'CA', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'aaci', 'night-ci'],
+      losRequirement: { cn: 3, minLos: 40 },
+    }),
+    curated('6-2', '1cl-5dd', 'Light Torpedo Route (1CL 5DD)', ['CL', 'DD', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'aaci', 'night-ci', 'night-ci', 'night-ci', 'night-ci'],
       losRequirement: { cn: 3, minLos: 32 },
     }),
   ],
@@ -352,22 +401,30 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '6-4': [
-    curated('6-4', 'left-1bb-1cav-1cl-3dd', 'Left Start Anti-Installation (1BB 1CAV 1CL 3DD)', ['BB', 'CAV', 'CL', 'DD', 'DD', 'DD'], {
+    curated('6-4', 'left-cl-1fbb-1cav-3dd', 'Left Start Fast CL Flag (1CL 1FBB 1CAV 3DD)', ['CL', 'FBB', 'CAV', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'transport', 'night-ci'],
+      requiresFast: true,
     }),
-    curated('6-4', 'left-1av-1ca-1cl-3dd', 'Left Start Light (1AV 1CA 1CL 3DD)', ['AV', 'CA', 'CL', 'DD', 'DD', 'DD'], {
-      preferredRoles: ['transport', 'shelling', 'shelling', 'aaci', 'transport', 'night-ci'],
+    curated('6-4', 'left-1fbb-1cav-4dd', 'Left Start Fast 4DD (1FBB 1CAV 4DD)', ['FBB', 'CAV', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'aaci', 'transport', 'night-ci', 'night-ci'],
+      requiresFast: true,
+    }),
+    curated('6-4', 'right-1cv-1fbb-1cav-1cl-2dd', 'Right Start Carrier Strike (1CV 1FBB 1CAV 1CL 2DD)', ['CV', 'FBB', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['carrier', 'shelling', 'shelling', 'shelling', 'aaci', 'night-ci'],
     }),
   ],
   '6-5': [
     curated('6-5', 'north-heavy', 'North Heavy (1BB 2CV 1CA 1CL 1DD)', ['BB', 'CV', 'CV', 'CA', 'CL', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'carrier', 'aaci', 'shelling', 'aaci'],
+      losRequirement: { cn: 3, minLos: 50 },
     }),
-    curated('6-5', 'south-clt', 'South Night-Clear (1BB 1CAV 1CLT 1CL 2DD)', ['BB', 'CAV', 'CLT', 'CL', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'shelling', 'torpedo', 'shelling', 'aaci', 'night-ci'],
+    curated('6-5', 'south-surface', 'South Night-Clear (1BB 1CAV 1CA 1CL 2DD)', ['BB', 'CAV', 'CA', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'aaci', 'night-ci'],
+      losRequirement: { cn: 3, minLos: 35 },
     }),
     curated('6-5', 'south-light', 'South Light (1FBB 1CA 1CL 3DD)', ['FBB', 'CA', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'night-ci', 'night-ci'],
+      losRequirement: { cn: 3, minLos: 35 },
     }),
   ],
 
@@ -378,16 +435,23 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     curated('7-1', '1cl-4dd', '5-Ship OASW Shortest (1CL 4DD)', ['CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'shelling'],
     }),
-    curated('7-1', '1cl-3dd-1de', '5-Ship OASW with DE (1CL 3DD 1DE)', ['CL', 'DD', 'DD', 'DD', 'DE'], {
-      preferredRoles: ['oasw', 'oasw', 'oasw', 'shelling', 'oasw'],
+    curated('7-1', '1cl-1dd-3de', '5-Ship OASW DE Escort (1CL 1DD 3DE)', ['CL', 'DD', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'shelling', 'oasw', 'oasw', 'oasw'],
+    }),
+    curated('7-1', '1dd-3de', '4-Ship OASW Light (1DD 3DE)', ['DD', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw'],
     }),
   ],
   '7-2': [
-    curated('7-2', 'p1-1cvl-1cl-3dd', 'Phase 1 ASW (1CVL 1CL 3DD)', ['CVL', 'CL', 'DD', 'DD', 'DD'], {
-      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'shelling'],
+    curated('7-2', 'p1-1cvl-1dd-3de', 'Phase 1 ASW Shortest (1CVL 1DD 3DE)', ['CVL', 'DD', 'DE', 'DE', 'DE'], {
+      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'oasw'],
       phase: 1,
     }),
     curated('7-2', 'p1-1cvl-4dd', 'Phase 1 ASW Light (1CVL 4DD)', ['CVL', 'DD', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'shelling'],
+      phase: 1,
+    }),
+    curated('7-2', 'p1-1cl-4dd', 'Phase 1 ASW Torpedo (1CL 4DD)', ['CL', 'DD', 'DD', 'DD', 'DD'], {
       preferredRoles: ['oasw', 'oasw', 'oasw', 'oasw', 'shelling'],
       phase: 1,
     }),
@@ -405,8 +469,13 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
     }),
   ],
   '7-3': [
-    curated('7-3', 'p1-fast-1ca-1cl-3dd', 'Phase 1 Fast (1CA 1CL 3DD)', ['CA', 'CL', 'DD', 'DD', 'DD'], {
-      preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
+    curated('7-3', 'p1-fast-1ca-1cl-2dd', 'Phase 1 Fast (1CA 1CL 2DD)', ['CA', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      phase: 1,
+    }),
+    curated('7-3', 'p1-fast-1ca-3dd', 'Phase 1 Fast Destroyers (1CA 3DD)', ['CA', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'night-ci', 'night-ci'],
       requiresFast: true,
       phase: 1,
     }),
@@ -416,6 +485,11 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       phase: 2,
     }),
     curated('7-3', 'p2-fast-1fbb-1ca-1cl-3dd', 'Phase 2 Fast Heavy (1FBB 1CA 1CL 3DD)', ['FBB', 'CA', 'CL', 'DD', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
+      requiresFast: true,
+      phase: 2,
+    }),
+    curated('7-3', 'p2-fast-2ca-1cl-3dd', 'Phase 2 Fast Cruisers (2CA 1CL 3DD)', ['CA', 'CA', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
       requiresFast: true,
       phase: 2,
@@ -430,19 +504,39 @@ export const CURATED_ARCHETYPES: Partial<Record<MapId, readonly FleetArchetype[]
       preferredRoles: ['carrier', 'oasw', 'oasw', 'aaci', 'night-ci', 'oasw'],
       losRequirement: { cn: 4, minLos: 37 },
     }),
+    curated('7-4', '1bbv-1cvl-1cl-1dd-2de', 'Escort OASW Air (1BBV 1CVL 1CL 1DD 2DE)', ['BBV', 'CVL', 'CL', 'DD', 'DE', 'DE'], {
+      preferredRoles: ['shelling', 'carrier', 'oasw', 'aaci', 'oasw', 'oasw'],
+      losRequirement: { cn: 4, minLos: 37 },
+    }),
   ],
   '7-5': [
     curated('7-5', 'p1-1cvl-1ca-1cl-3dd', 'Phase 1 Balanced (1CVL 1CA 1CL 3DD)', ['CVL', 'CA', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['carrier', 'shelling', 'oasw', 'oasw', 'night-ci', 'night-ci'],
+      requiresFast: true,
       phase: 1,
     }),
     curated('7-5', 'p2-1cav-1cvl-1cl-3dd', 'Phase 2 Anti-Installation (1CAV 1CVL 1CL 3DD)', ['CAV', 'CVL', 'CL', 'DD', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'shelling', 'transport', 'oasw', 'night-ci'],
+      requiresFast: true,
       phase: 2,
+    }),
+    curated('7-5', 'p3-fast-1fbb-2clt-1cl-2dd', 'Phase 3 Fast Torpedo Strike (1FBB 2CLT 1CL 2DD)', ['FBB', 'CLT', 'CLT', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['shelling', 'torpedo', 'torpedo', 'oasw', 'oasw', 'night-ci'],
+      requiresFast: true,
+      losRequirement: { cn: 4, minLos: 63 },
+      phase: 3,
     }),
     curated('7-5', 'p3-1fbb-1cvl-1cav-1cl-2dd', 'Phase 3 Boss Strike (1FBB 1CVL 1CAV 1CL 2DD)', ['FBB', 'CVL', 'CAV', 'CL', 'DD', 'DD'], {
       preferredRoles: ['shelling', 'carrier', 'shelling', 'oasw', 'oasw', 'night-ci'],
-      losRequirement: { cn: 2, minLos: 40 },
+      requiresFast: true,
+      losRequirement: { cn: 4, minLos: 63 },
+      phase: 3,
+    }),
+    curated('7-5', 'p3-fast-plus-1fbb-1cv-1cav-1cl-2dd', 'Phase 3 Fast+ Strike (1FBB 1CV 1CAV 1CL 2DD)', ['FBB', 'CV', 'CAV', 'CL', 'DD', 'DD'], {
+      preferredRoles: ['speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost', 'speed-boost'],
+      requiresFast: true,
+      requiresFastPlus: true,
+      losRequirement: { cn: 4, minLos: 63 },
       phase: 3,
     }),
   ],
@@ -698,16 +792,13 @@ export function generateDynamicArchetypes(
   const seenKeys = new Set<string>();
 
   for (const shipTypes of rawComps) {
-    const evalSlow = evaluateMapRoute(
-      mapId,
-      buildRoutingContext(shipTypes, 5, { phase }),
-    );
-    const evalFast = evaluateMapRoute(
-      mapId,
-      buildRoutingContext(shipTypes, 10, { phase }),
-    );
+    const slowCtx = buildRoutingContext(shipTypes, 5, { phase });
+    const fastCtx = buildRoutingContext(shipTypes, 10, { phase });
+    const evalSlow = evaluateMapRoute(mapId, slowCtx);
+    const evalFast = evaluateMapRoute(mapId, fastCtx);
 
     let bestEval = evalFast;
+    let bestCtx = fastCtx;
     let requiresFast = false;
     let requiresFastPlus = false;
     let minSurfaceRadars: number | undefined;
@@ -716,29 +807,42 @@ export function generateDynamicArchetypes(
       requiresFast = true;
     } else if (evalSlow.bossReachProbability >= evalFast.bossReachProbability) {
       bestEval = evalSlow;
+      bestCtx = slowCtx;
     }
 
-    // If standard Fast didn't guarantee boss, probe Fast + Radar and Fast+ (e.g. 3-2, 4-5).
+    // If standard Fast didn't guarantee boss, probe Fast+Radar, Fast+, and Fast++Radar (e.g. 3-2, 4-5).
     if (bestEval.bossReachProbability < 0.99) {
-      const evalFastRadar = evaluateMapRoute(
-        mapId,
-        buildRoutingContext(shipTypes, 10, { phase, hasSurfaceRadar: true }),
-      );
+      const fastRadarCtx = buildRoutingContext(shipTypes, 10, { phase, hasSurfaceRadar: true });
+      const evalFastRadar = evaluateMapRoute(mapId, fastRadarCtx);
       if (evalFastRadar.bossReachProbability > bestEval.bossReachProbability + 0.05) {
         bestEval = evalFastRadar;
+        bestCtx = fastRadarCtx;
         requiresFast = true;
         minSurfaceRadars = 1;
       }
 
-      const evalFastPlus = evaluateMapRoute(
-        mapId,
-        buildRoutingContext(shipTypes, 15, { phase }),
-      );
-      if (evalFastPlus.bossReachProbability > bestEval.bossReachProbability + 0.05) {
-        bestEval = evalFastPlus;
-        requiresFast = true;
-        requiresFastPlus = true;
-        minSurfaceRadars = undefined;
+      if (bestEval.bossReachProbability < 0.99) {
+        const fastPlusCtx = buildRoutingContext(shipTypes, 15, { phase });
+        const evalFastPlus = evaluateMapRoute(mapId, fastPlusCtx);
+        if (evalFastPlus.bossReachProbability > bestEval.bossReachProbability + 0.05) {
+          bestEval = evalFastPlus;
+          bestCtx = fastPlusCtx;
+          requiresFast = true;
+          requiresFastPlus = true;
+          minSurfaceRadars = undefined;
+        }
+      }
+
+      if (bestEval.bossReachProbability < 0.99) {
+        const fastPlusRadarCtx = buildRoutingContext(shipTypes, 15, { phase, hasSurfaceRadar: true });
+        const evalFastPlusRadar = evaluateMapRoute(mapId, fastPlusRadarCtx);
+        if (evalFastPlusRadar.bossReachProbability > bestEval.bossReachProbability + 0.05) {
+          bestEval = evalFastPlusRadar;
+          bestCtx = fastPlusRadarCtx;
+          requiresFast = true;
+          requiresFastPlus = true;
+          minSurfaceRadars = 1;
+        }
       }
     }
 
@@ -766,6 +870,35 @@ export function generateDynamicArchetypes(
           totalBossProb
         : 99;
 
+    // Infer LoS requirement from the primary boss route's `los` nodes (max highThreshold on that cn).
+    let losRequirement: { readonly cn: 1 | 2 | 3 | 4; readonly minLos: number } | undefined;
+    const primaryBossRoute = bossRoutes[0];
+    if (primaryBossRoute) {
+      const maxByCn = new Map<1 | 2 | 3 | 4, number>();
+      const visited = new Set<string>();
+      for (const nodeId of primaryBossRoute.path) {
+        const nodeDef = routingDef.nodes[nodeId];
+        if (nodeDef?.branches) {
+          const matchedRule = nodeDef.branches.find((rule) =>
+            rule.when(bestEval.summary, bestCtx, visited),
+          );
+          if (matchedRule?.outcome.kind === 'los') {
+            const { cn, highThreshold } = matchedRule.outcome;
+            const prev = maxByCn.get(cn) ?? 0;
+            if (highThreshold > prev) {
+              maxByCn.set(cn, highThreshold);
+            }
+          }
+        }
+        visited.add(nodeId);
+      }
+      for (const [cn, minLos] of maxByCn.entries()) {
+        if (!losRequirement || minLos > losRequirement.minLos) {
+          losRequirement = { cn, minLos };
+        }
+      }
+    }
+
     const combatWeight = shipTypes.reduce(
       (sum, type) => sum + (SHIP_TYPE_COMBAT_WEIGHT[type] ?? 5),
       0,
@@ -792,6 +925,7 @@ export function generateDynamicArchetypes(
         ...(requiresFast ? { requiresFast: true } : {}),
         ...(requiresFastPlus ? { requiresFastPlus: true } : {}),
         ...(minSurfaceRadars !== undefined ? { minSurfaceRadars } : {}),
+        ...(losRequirement ? { losRequirement } : {}),
         ...(phase !== undefined ? { phase } : {}),
         source: 'dynamic',
       },

@@ -67,7 +67,7 @@ const deterministicStubSimRunner: SimRunner = async (config) => {
 };
 
 describe('metaBenchmarks', () => {
-  it('passes all compliance and viability checks across all 6 META_BENCHMARK_MAPS with createDemoArsenal', async () => {
+  it('passes all compliance and viability checks across all 8 META_BENCHMARK_MAPS with createDemoArsenal', async () => {
     const { catalog, enemyComps } = await loadRealCatalogs();
     const arsenal = createDemoArsenal();
 

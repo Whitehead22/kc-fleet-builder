@@ -22,6 +22,7 @@ const COMPILED_FILES = [
   'public/vendor/master-ships.json',
   'public/vendor/master-equipment.json',
   'public/vendor/master-enemy-comps.json',
+  'public/vendor/master-map-edges.json',
   'public/vendor/kancolle-replay/worker-bridge.js',
 ];
 

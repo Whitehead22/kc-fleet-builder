@@ -138,15 +138,17 @@ export const FALLBACK_WORLD7_ENEMY_COMPS: Pick<MapEnemyCompsCatalog, '7-3' | '7-
       { shipIds: [1527, 1522, 1555, 1575, 1575, 1516], formation: 1, weight: 1 },
       { shipIds: [1527, 1522, 1555, 1575, 1516, 1516], formation: 2, weight: 1 },
     ],
-    H: [
-      { shipIds: [1529, 1522, 1591, 1575, 1575], formation: 1, weight: 1 },
-    ],
     J: [
-      { shipIds: [1595, 1555, 1575, 1575, 1516, 1516], formation: 1, weight: 1 },
-      { shipIds: [1595, 1555, 1575, 1575, 1515, 1515], formation: 2, weight: 1 },
+      { shipIds: [1571, 1533, 1532, 1532], formation: 4, weight: 1, isSubNode: true },
+      { shipIds: [1571, 1533, 1533, 1532], formation: 5, weight: 1, isSubNode: true },
     ],
-    K: [
-      { shipIds: [1527, 1592, 1575, 1575, 1516, 1516], formation: 1, weight: 1 },
+    M: [
+      { shipIds: [1529, 1522, 1591, 1575, 1575, 1516], formation: 1, weight: 1 },
+      { shipIds: [1529, 1527, 1591, 1575, 1516, 1516], formation: 2, weight: 1 },
+    ],
+    N: [
+      { shipIds: [1595, 1527, 1592, 1575, 1575, 1516], formation: 1, weight: 1 },
+      { shipIds: [1595, 1555, 1592, 1575, 1516, 1516], formation: 2, weight: 1 },
     ],
     P: [
       { shipIds: [1659, 1595, 1555, 1575, 1575, 1639], formation: 1, weight: 1 },
@@ -154,39 +156,41 @@ export const FALLBACK_WORLD7_ENEMY_COMPS: Pick<MapEnemyCompsCatalog, '7-3' | '7-
     ],
   },
   '7-4': {
-    A: [
-      { shipIds: [1554, 1575, 1575, 1516, 1516], formation: 1, weight: 1 },
-    ],
     B: [
       { shipIds: [1571, 1533, 1532, 1532], formation: 4, weight: 1, isSubNode: true },
       { shipIds: [1571, 1533, 1533, 1532], formation: 5, weight: 1, isSubNode: true },
     ],
-    E: [
+    C: [
       { shipIds: [1572, 1533, 1533, 1532, 1532], formation: 4, weight: 1, isSubNode: true },
       { shipIds: [1572, 1571, 1533, 1532, 1532], formation: 5, weight: 1, isSubNode: true },
     ],
-    F: [
-      { shipIds: [1527, 1592, 1575, 1575, 1516, 1516], formation: 1, weight: 1 },
-    ],
-    H: [
+    D: [
       { shipIds: [1579, 1763, 1592, 1575, 1575], formation: 3, weight: 1, isAirRaid: true },
     ],
-    I: [
-      { shipIds: [1529, 1527, 1591, 1575, 1575, 1516], formation: 1, weight: 1 },
-    ],
-    J: [
-      { shipIds: [1572, 1571, 1535, 1532, 1532], formation: 4, weight: 1, isSubNode: true },
-      { shipIds: [1572, 1571, 1535, 1533, 1532], formation: 5, weight: 1, isSubNode: true },
-    ],
-    K: [
-      { shipIds: [1528, 1527, 1592, 1575, 1575, 1516], formation: 3, weight: 1 },
-    ],
-    L: [
+    E: [
       { shipIds: [1565, 1763, 1592, 1575, 1575, 1516], formation: 3, weight: 1, isAirRaid: true },
       { shipIds: [1579, 1763, 1592, 1575, 1575, 1516], formation: 3, weight: 1, isAirRaid: true },
     ],
-    N: [
-      { shipIds: [1567, 1595, 1592, 1575, 1575, 1516], formation: 1, weight: 1 },
+    G: [
+      { shipIds: [1572, 1571, 1535, 1532, 1532], formation: 4, weight: 1, isSubNode: true },
+      { shipIds: [1572, 1571, 1535, 1533, 1532], formation: 5, weight: 1, isSubNode: true },
+    ],
+    H: [
+      { shipIds: [1527, 1592, 1575, 1575, 1516, 1516], formation: 1, weight: 1 },
+    ],
+    J: [
+      { shipIds: [1529, 1527, 1591, 1575, 1575, 1516], formation: 1, weight: 1 },
+    ],
+    K: [
+      { shipIds: [1572, 1571, 1535, 1533, 1532], formation: 4, weight: 1, isSubNode: true },
+      { shipIds: [1572, 1571, 1535, 1532, 1532], formation: 5, weight: 1, isSubNode: true },
+    ],
+    L: [
+      { shipIds: [1528, 1527, 1592, 1575, 1575, 1516], formation: 3, weight: 1 },
+    ],
+    M: [
+      { shipIds: [1565, 1763, 1592, 1575, 1575, 1516], formation: 3, weight: 1, isAirRaid: true },
+      { shipIds: [1579, 1763, 1592, 1575, 1575, 1516], formation: 3, weight: 1, isAirRaid: true },
     ],
     P: [
       { shipIds: [1736, 1779, 1592, 1575, 1575, 1571], formation: 5, weight: 1 },
@@ -194,19 +198,26 @@ export const FALLBACK_WORLD7_ENEMY_COMPS: Pick<MapEnemyCompsCatalog, '7-3' | '7-
     ],
   },
   '7-5': {
-    B: [
-      { shipIds: [1522, 1555, 1575, 1575, 1516], formation: 1, weight: 1 },
+    A: [
+      { shipIds: [1779, 1579, 1592, 1575, 1575], formation: 3, weight: 1, isAirRaid: true },
+      { shipIds: [1764, 1579, 1592, 1575, 1575], formation: 3, weight: 1, isAirRaid: true },
     ],
-    C: [
+    B: [
       { shipIds: [1572, 1533, 1533, 1532], formation: 4, weight: 1, isSubNode: true },
       { shipIds: [1572, 1571, 1533, 1532], formation: 5, weight: 1, isSubNode: true },
+    ],
+    C: [
+      { shipIds: [1527, 1522, 1555, 1575, 1575, 1516], formation: 1, weight: 1 },
     ],
     D: [
       { shipIds: [1529, 1522, 1591, 1575, 1575, 1516], formation: 1, weight: 1 },
     ],
-    F: [
+    E: [
       { shipIds: [1763, 1527, 1592, 1575, 1575, 1516], formation: 3, weight: 1 },
       { shipIds: [1560, 1527, 1592, 1575, 1575, 1516], formation: 3, weight: 1 },
+    ],
+    G: [
+      { shipIds: [1595, 1527, 1592, 1575, 1575, 1516], formation: 1, weight: 1 },
     ],
     J: [
       { shipIds: [1567, 1579, 1592, 1575, 1575, 1516], formation: 3, weight: 1 },
@@ -215,8 +226,15 @@ export const FALLBACK_WORLD7_ENEMY_COMPS: Pick<MapEnemyCompsCatalog, '7-3' | '7-
       { shipIds: [1653, 1527, 1592, 1575, 1575, 1639], formation: 1, weight: 1 },
       { shipIds: [1653, 1527, 1592, 1575, 1639, 1639], formation: 2, weight: 1 },
     ],
+    L: [
+      { shipIds: [1761, 1527, 1592, 1575, 1575, 1516], formation: 1, weight: 1 },
+    ],
     M: [
       { shipIds: [1579, 1595, 1592, 1575, 1575, 1516], formation: 3, weight: 1 },
+    ],
+    N: [
+      { shipIds: [1572, 1571, 1535, 1532, 1532], formation: 4, weight: 1, isSubNode: true },
+      { shipIds: [1572, 1571, 1535, 1533, 1532], formation: 5, weight: 1, isSubNode: true },
     ],
     Q: [
       { shipIds: [1573, 1653, 1527, 1592, 1575, 1575], formation: 3, weight: 1 },
@@ -284,7 +302,14 @@ export function createEnemyCompsCatalog(
   for (const mapId of ALL_MAP_IDS) {
     const compiledNodes = compiledData[mapId];
     if (compiledNodes && Object.keys(compiledNodes).length > 0) {
-      catalog[mapId] = cloneNodeMap(compiledNodes);
+      const cloned = cloneNodeMap(compiledNodes);
+      if (mapId === '3-5') {
+        if (cloned.A && !cloned.B) {
+          cloned.B = cloned.A;
+        }
+        delete cloned.A;
+      }
+      catalog[mapId] = cloned;
     } else if (fallbackMap[mapId]) {
       catalog[mapId] = cloneNodeMap(fallbackMap[mapId]);
     } else {

@@ -243,7 +243,7 @@ function estimateTargetAirPowerForArchetype(
       shipType,
       speed: probeSpeed,
       isFlagship: idx === 0,
-      drums: idx === 0 ? (archetype.minDrums ?? 0) : 0,
+      drums: idx < (archetype.minDrums ?? 0) ? 1 : 0,
       hasSurfaceRadar: (archetype.minSurfaceRadars ?? 0) > 0,
       hasRadar: (archetype.minSurfaceRadars ?? 0) > 0,
     })),

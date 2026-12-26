@@ -283,15 +283,17 @@ const MAP_ROUTING_HINTS: Partial<Record<MapId, MapRoutingHint>> = {
   '2-5': { requiresFast: true, losRequirement: { cn: 1, minLos: 34 } },
   '3-2': { requiresFast: true, minSurfaceRadars: 1 },
   '3-5': { losRequirement: { cn: 4, minLos: 28 } },
+  '4-5': { losRequirement: { cn: 2, minLos: 70 } },
   '5-2': { requiresFast: true, losRequirement: { cn: 2, minLos: 70 } },
-  '5-3': { requiresFast: true, losRequirement: { cn: 1, minLos: 14 } },
+  '5-3': { requiresFast: true },
   '5-4': { requiresFast: true, losRequirement: { cn: 2, minLos: 45 } },
   '5-5': { losRequirement: { cn: 2, minLos: 66 } },
   '6-1': { losRequirement: { cn: 4, minLos: 36 } },
-  '6-2': { losRequirement: { cn: 3, minLos: 32 } },
+  '6-2': { losRequirement: { cn: 3, minLos: 50 } },
   '6-3': { losRequirement: { cn: 3, minLos: 38 } },
+  '6-5': { losRequirement: { cn: 3, minLos: 50 } },
   '7-4': { losRequirement: { cn: 4, minLos: 37 } },
-  '7-5': { losRequirement: { cn: 2, minLos: 40 }, phase: 3 },
+  '7-5': { losRequirement: { cn: 4, minLos: 63 }, phase: 3 },
 };
 
 function matchesShipTypeAliased(actualType: string, requestedType: string): boolean {
@@ -509,7 +511,7 @@ function synthesizeQuestArchetypes(
           {
             preferredRoles: ['shelling', 'shelling', 'shelling', 'shelling', 'night-ci', 'night-ci'],
             requiresFast: true,
-            losRequirement: { cn: 1, minLos: 34 },
+            losRequirement: { cn: 1, minLos: 41 },
           },
         ),
         buildSynthesizedArchetype(
@@ -521,7 +523,7 @@ function synthesizeQuestArchetypes(
           {
             preferredRoles: ['shelling', 'shelling', 'shelling', 'carrier', 'night-ci', 'night-ci'],
             requiresFast: true,
-            losRequirement: { cn: 1, minLos: 34 },
+            losRequirement: { cn: 1, minLos: 41 },
           },
         ),
       );
@@ -754,21 +756,23 @@ function synthesizeQuestArchetypes(
           buildSynthesizedArchetype(
             '6-4',
             'Bq2',
-            '1bb-1av-1cl-3dd',
-            'Operation Z 6-4 Anti-Installation (1BB 1AV 1CL 3DD)',
-            ['BB', 'AV', 'CL', 'DD', 'DD', 'DD'],
+            'cl-1fbb-1cav-3dd',
+            'Operation Z 6-4 Fast CL Flag (1CL 1FBB 1CAV 3DD)',
+            ['CL', 'FBB', 'CAV', 'DD', 'DD', 'DD'],
             {
-              preferredRoles: ['shelling', 'transport', 'shelling', 'aaci', 'transport', 'night-ci'],
+              preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'transport', 'night-ci'],
+              requiresFast: true,
             },
           ),
           buildSynthesizedArchetype(
             '6-4',
             'Bq2',
-            '1bbv-1cav-1cl-3dd',
-            'Operation Z 6-4 BBV Variant (1BBV 1CAV 1CL 3DD)',
-            ['BBV', 'CAV', 'CL', 'DD', 'DD', 'DD'],
+            'cl-1fbb-1av-3dd',
+            'Operation Z 6-4 Fast AV Variant (1CL 1FBB 1AV 3DD)',
+            ['CL', 'FBB', 'AV', 'DD', 'DD', 'DD'],
             {
-              preferredRoles: ['shelling', 'shelling', 'shelling', 'aaci', 'transport', 'night-ci'],
+              preferredRoles: ['shelling', 'shelling', 'transport', 'aaci', 'transport', 'night-ci'],
+              requiresFast: true,
             },
           ),
         );
@@ -902,7 +906,7 @@ function synthesizeQuestArchetypes(
             '1fbb-1cv-1ca-1cl-2dd',
             'Operation Z 6-2 Fast (1FBB 1CV 1CA 1CL 2DD)',
             ['FBB', 'CV', 'CA', 'CL', 'DD', 'DD'],
-            { losRequirement: { cn: 3, minLos: 32 } },
+            { losRequirement: { cn: 3, minLos: 50 } },
           ),
           buildSynthesizedArchetype(
             '6-2',
@@ -910,7 +914,7 @@ function synthesizeQuestArchetypes(
             '1bb-1cvl-1ca-1cl-2dd',
             'Operation Z 6-2 Light Carrier (1BB 1CVL 1CA 1CL 2DD)',
             ['BB', 'CVL', 'CA', 'CL', 'DD', 'DD'],
-            { losRequirement: { cn: 3, minLos: 32 } },
+            { losRequirement: { cn: 3, minLos: 50 } },
           ),
         );
       } else if (mapId === '6-5') {
@@ -1101,7 +1105,6 @@ function synthesizeQuestArchetypes(
             {
               preferredRoles: ['shelling', 'night-ci', 'shelling', 'night-ci', 'night-ci', 'night-ci'],
               requiresFast: true,
-              losRequirement: { cn: 1, minLos: 14 },
             },
           ),
           buildSynthesizedArchetype(
@@ -1113,7 +1116,6 @@ function synthesizeQuestArchetypes(
             {
               preferredRoles: ['shelling', 'shelling', 'night-ci', 'night-ci', 'night-ci', 'night-ci'],
               requiresFast: true,
-              losRequirement: { cn: 1, minLos: 14 },
             },
           ),
         );
@@ -1468,7 +1470,13 @@ function rewriteArchetypeForQuest(
   const requiresFast = slowPresent
     ? undefined
     : arch.requiresFast ?? (requiresFastPlus ? true : hint?.requiresFast);
-  const losRequirement = arch.losRequirement ?? hint?.losRequirement;
+  const caPlusHeavyCvCount = types.filter(
+    (t) => t === 'CA' || t === 'CAV' || t === 'CV' || t === 'CVB',
+  ).length;
+  const losRequirement =
+    mapId === '2-5' && caPlusHeavyCvCount >= 2 && (arch.losRequirement?.minLos ?? 0) < 41
+      ? { cn: 1 as const, minLos: 41 }
+      : arch.losRequirement ?? hint?.losRequirement;
   const minSurfaceRadars = arch.minSurfaceRadars ?? hint?.minSurfaceRadars;
   const phase = arch.phase ?? hint?.phase;
 

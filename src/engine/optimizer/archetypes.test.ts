@@ -773,4 +773,102 @@ describe('archetypes (curated, dynamic, and hybrid)', () => {
       expect(archetype.shipTypes).not.toContain('BB');
     }
   });
+
+  it('generateDynamicArchetypes infers losRequirement from the primary boss route and probes Fast+/Radar', () => {
+    const types25 = new Map<string, number>([
+      ['CL', 1],
+      ['DD', 5],
+    ]);
+    const dynamic25 = generateDynamicArchetypes('2-5', types25);
+    expect(dynamic25.length).toBeGreaterThan(0);
+    expect(dynamic25[0]?.losRequirement).toEqual({ cn: 1, minLos: 49 });
+
+    const types52 = new Map<string, number>([
+      ['CV', 2],
+      ['CA', 2],
+      ['DD', 2],
+    ]);
+    const dynamic52 = generateDynamicArchetypes('5-2', types52);
+    expect(dynamic52.length).toBeGreaterThan(0);
+    expect(dynamic52[0]?.losRequirement).toEqual({ cn: 2, minLos: 70 });
+
+    const types55 = new Map<string, number>([
+      ['FBB', 3],
+      ['CV', 2],
+      ['DD', 1],
+    ]);
+    const dynamic55 = generateDynamicArchetypes('5-5', types55);
+    expect(dynamic55.length).toBeGreaterThan(0);
+    expect(dynamic55.some((a) => a.requiresFastPlus)).toBe(true);
+  });
+
+  it('encodes authentic Phase 2 LoS, speed, and flagship constraints in CURATED_ARCHETYPES', () => {
+    expect(CURATED_ARCHETYPES['1-2']?.every((a) => a.requiresFast)).toBe(true);
+    expect(CURATED_ARCHETYPES['3-5']?.find((a) => a.id === '3-5-north-heavy')?.losRequirement).toEqual({
+      cn: 4,
+      minLos: 40,
+    });
+    expect(CURATED_ARCHETYPES['3-5']?.find((a) => a.id === '3-5-south-1cl-5dd')?.losRequirement).toEqual({
+      cn: 4,
+      minLos: 28,
+    });
+    expect(CURATED_ARCHETYPES['4-5']?.every((a) => a.losRequirement?.cn === 2 && a.losRequirement.minLos === 70)).toBe(true);
+    expect(CURATED_ARCHETYPES['5-3']?.every((a) => a.losRequirement === undefined && a.requiresFast)).toBe(true);
+    expect(CURATED_ARCHETYPES['5-5']?.find((a) => a.id === '5-5-north-heavy')?.losRequirement).toEqual({
+      cn: 2,
+      minLos: 80,
+    });
+    expect(CURATED_ARCHETYPES['6-1']?.find((a) => a.id === '6-1-as-4ss-1cl')?.losRequirement).toEqual({
+      cn: 4,
+      minLos: 25,
+    });
+    expect(CURATED_ARCHETYPES['6-2']?.map((a) => a.losRequirement?.minLos)).toEqual([50, 40, 32]);
+    expect(CURATED_ARCHETYPES['6-4']?.[0]?.shipTypes).toEqual(['CL', 'FBB', 'CAV', 'DD', 'DD', 'DD']);
+    expect(CURATED_ARCHETYPES['6-4']?.[0]?.requiresFast).toBe(true);
+    expect(CURATED_ARCHETYPES['6-5']?.find((a) => a.id === '6-5-north-heavy')?.losRequirement).toEqual({
+      cn: 3,
+      minLos: 50,
+    });
+    expect(CURATED_ARCHETYPES['6-5']?.find((a) => a.id === '6-5-south-surface')?.losRequirement).toEqual({
+      cn: 3,
+      minLos: 35,
+    });
+    expect(
+      CURATED_ARCHETYPES['7-5']
+        ?.filter((a) => a.phase === 3)
+        .every((a) => a.losRequirement?.cn === 4 && a.losRequirement.minLos === 63),
+    ).toBe(true);
+  });
+
+  it('verifies every curated archetype reaches its map boss with high probability', () => {
+    for (const [mapIdStr, list] of Object.entries(CURATED_ARCHETYPES)) {
+      const mapId = mapIdStr as MapId;
+      for (const arch of list ?? []) {
+        const speed = arch.requiresFastPlus ? 15 : arch.requiresFast ? 10 : 10;
+        const evalRes = evaluateMapRoute(mapId, {
+          ships: arch.shipTypes.map((shipType, idx) => ({
+            masterId: idx + 1,
+            shipType,
+            speed: ['BB', 'BBV', 'DE', 'SS', 'SSV', 'AS'].includes(shipType) ? 5 : speed,
+            isFlagship: idx === 0,
+            hasRadar: (arch.minSurfaceRadars ?? 0) > 0 && idx === 0,
+            hasSurfaceRadar: (arch.minSurfaceRadars ?? 0) > 0 && idx === 0,
+          })),
+          losByCn: {
+            1: arch.losRequirement?.cn === 1 ? arch.losRequirement.minLos : 100,
+            2: arch.losRequirement?.cn === 2 ? arch.losRequirement.minLos : 100,
+            3: arch.losRequirement?.cn === 3 ? arch.losRequirement.minLos : 100,
+            4: arch.losRequirement?.cn === 4 ? arch.losRequirement.minLos : 100,
+          },
+          phase: arch.phase,
+        });
+        const minExpected =
+          arch.id === '3-5-south-1av-1cl-4dd' ? 0.75 : mapId === '1-1' ? 0.5 : 0.8;
+        expect(
+          evalRes.bossReachProbability,
+          `Curated archetype ${arch.id} on ${mapId} bossReachProbability`,
+        ).toBeGreaterThanOrEqual(minExpected);
+      }
+    }
+  });
 });
