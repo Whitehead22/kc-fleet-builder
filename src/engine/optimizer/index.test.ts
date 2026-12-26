@@ -220,4 +220,93 @@ describe('optimizeFleetForMap end-to-end integration', () => {
     expect(config.nodes.some((n) => Array.isArray(n.lbas) && n.lbas.length > 0)).toBe(true);
     expect(config.fleetSupportB?.ships.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('has strictly unique default equipment across all ships in createDemoArsenal', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const arsenal = createDemoArsenal();
+
+    const seen = new Set<number>();
+    let equippedShipCount = 0;
+    for (const ship of arsenal.ships) {
+      let hasAny = false;
+      for (const eqId of ship.slotInstanceIds) {
+        if (eqId > 0) {
+          expect(seen.has(eqId), `Duplicate equipped instanceId ${eqId} on ship ${ship.instanceId}`).toBe(false);
+          seen.add(eqId);
+          hasAny = true;
+        }
+      }
+      if (ship.exSlotInstanceId && ship.exSlotInstanceId > 0) {
+        expect(seen.has(ship.exSlotInstanceId), `Duplicate exSlot ${ship.exSlotInstanceId} on ship ${ship.instanceId}`).toBe(false);
+        seen.add(ship.exSlotInstanceId);
+        hasAny = true;
+      }
+      if (hasAny) equippedShipCount += 1;
+    }
+
+    expect(equippedShipCount).toBe(arsenal.ships.length);
+  });
+
+  it('preserves user-equipped gear unchanged in keep-equipped mode on 2-5', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = createDemoArsenal();
+
+    const result = await optimizeFleetForMap({
+      mapId: '2-5',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: { moraleMode: 'normal', equipmentMode: 'keep-equipped' },
+      budget: {
+        stage1Candidates: 2,
+        stage1Runs: 6,
+        stage2TopN: 1,
+        stage2Runs: 8,
+        maxLocalSwaps: 1,
+      },
+    });
+
+    expect(result.bestSRank).not.toBeNull();
+    const winner = result.bestSRank!.candidate;
+    expect(winner.equipmentMode).toBe('keep-equipped');
+    for (const shipPlan of winner.ships) {
+      const actualSlotIds = shipPlan.slots.map((eq) => (eq ? eq.instanceId : -1));
+      const expectedSlotIds = shipPlan.ownedShip.slotInstanceIds.slice(0, shipPlan.masterShip.slotCount);
+      expect(actualSlotIds).toEqual(expectedSlotIds);
+      expect(shipPlan.exSlot?.instanceId ?? undefined).toBe(
+        shipPlan.ownedShip.hasExSlot ? shipPlan.ownedShip.exSlotInstanceId : undefined,
+      );
+    }
+  });
+
+  it('satisfies all KanColle Equipment Setup rules on carrier map 4-4', async () => {
+    const { createDemoArsenal } = await import('../../ui/demoArsenal');
+    const { validateEquipmentSetupRules } = await import('./equipSolver');
+    const { masterCatalog, enemyCatalog } = await loadRealCatalogs();
+    const arsenal = createDemoArsenal();
+
+    const result = await optimizeFleetForMap({
+      mapId: '4-4',
+      arsenal,
+      masterCatalog,
+      enemyCatalog,
+      simRunner: (config) => runHeadlessNodeSimulation(config),
+      constraints: { moraleMode: 'normal', equipmentMode: 'optimize' },
+      budget: {
+        stage1Candidates: 2,
+        stage1Runs: 6,
+        stage2TopN: 1,
+        stage2Runs: 8,
+        maxLocalSwaps: 1,
+      },
+    });
+
+    expect(result.bestSRank).not.toBeNull();
+    for (const verified of result.allVerified) {
+      const violations = validateEquipmentSetupRules(verified.candidate, masterCatalog);
+      expect(violations, `4-4 setup violations: ${violations.join('; ')}`).toEqual([]);
+    }
+  });
 });

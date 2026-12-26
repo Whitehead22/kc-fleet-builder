@@ -8,6 +8,7 @@ import {
   getWorldNumber,
   isExtraOperation,
   isLbasMap,
+  type EquipmentMode,
   type MoraleMode,
   type OptimizerBudget,
   type OptimizerProgress,
@@ -48,6 +49,9 @@ export type OptimizerControlsProps = {
   onPhaseChange: (phase: number) => void;
   moraleMode: MoraleMode;
   onMoraleModeChange: (mode: MoraleMode) => void;
+  equipmentMode: EquipmentMode;
+  onEquipmentModeChange: (mode: EquipmentMode) => void;
+  preEquippedShipCount: number;
   precisionPreset: PrecisionPreset;
   onPrecisionPresetChange: (preset: PrecisionPreset) => void;
   questPresetId: string;
@@ -178,6 +182,9 @@ export function OptimizerControls({
   onPhaseChange,
   moraleMode,
   onMoraleModeChange,
+  equipmentMode,
+  onEquipmentModeChange,
+  preEquippedShipCount,
   precisionPreset,
   onPrecisionPresetChange,
   questPresetId,
@@ -325,6 +332,32 @@ export function OptimizerControls({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+          <span style={labelTextStyle}>Equipment Mode</span>
+          <div style={segmentedGroupStyle} role="group" aria-label="Equipment Mode">
+            <button
+              type="button"
+              disabled={isRunning}
+              aria-pressed={equipmentMode === 'optimize'}
+              title="Run the constraint-first optimizer to pick the best unique equipment"
+              onClick={() => onEquipmentModeChange('optimize')}
+              style={getSegmentButtonStyle(equipmentMode === 'optimize', isRunning)}
+            >
+              Optimizer Best
+            </button>
+            <button
+              type="button"
+              disabled={isRunning}
+              aria-pressed={equipmentMode === 'keep-equipped'}
+              title="Keep each ship's currently equipped default gear from your imported arsenal"
+              onClick={() => onEquipmentModeChange('keep-equipped')}
+              style={getSegmentButtonStyle(equipmentMode === 'keep-equipped', isRunning)}
+            >
+              User&apos;s Equipped
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
           <span style={labelTextStyle}>Simulation Precision</span>
           <div style={segmentedGroupStyle} role="group" aria-label="Simulation Precision">
             {PRECISION_OPTIONS.map((opt) => (
@@ -376,6 +409,26 @@ export function OptimizerControls({
             Maps: {activeQuest.mapIds.join(', ')}
             {activeQuest.notes ? ` · ${activeQuest.notes}` : ''}
           </span>
+        </div>
+      )}
+
+      {equipmentMode === 'keep-equipped' && preEquippedShipCount === 0 && (
+        <div
+          role="note"
+          style={{
+            background: 'rgba(245, 158, 11, 0.1)',
+            border: '1px solid rgba(245, 158, 11, 0.38)',
+            borderRadius: '8px',
+            padding: '0.6rem 0.85rem',
+            fontSize: '0.8rem',
+            color: '#fde68a',
+            lineHeight: 1.4,
+          }}
+        >
+          <strong>No pre-equipped ship slots detected.</strong> This arsenal export does not
+          record per-ship equipped gear (common with FleetAnalysis JSON exports). Ships will run
+          with empty slots in <em>User&apos;s Equipped</em> mode — import a KC3Kai{' '}
+          <code>.kc3</code> profile or switch to <em>Optimizer Best</em> to auto-equip gear.
         </div>
       )}
 

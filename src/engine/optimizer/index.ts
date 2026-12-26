@@ -16,7 +16,7 @@ import type { SortieQuestPreset } from '../quests/presets';
 import { evaluateMapRoute, getMapRouting } from '../routing';
 import type { SimEquipInput, SimShipInput, SimSortieConfig } from '../simulator/types';
 import { generateCandidateArchetypes } from './archetypes';
-import { solveFleetEquipment } from './equipSolver';
+import { evaluateEquippedFleet, solveFleetEquipment } from './equipSolver';
 import {
   assertNoDuplicateSortieAssets,
   buildSupportFleets,
@@ -287,6 +287,8 @@ export async function optimizeFleetForMap(
   const activeQuest = constraints?.questPresetId
     ? getQuestPreset(constraints.questPresetId)
     : undefined;
+  const keepEquipped = constraints?.equipmentMode === 'keep-equipped';
+  const buildPlan = keepEquipped ? evaluateEquippedFleet : solveFleetEquipment;
 
   onProgress?.({
     phase: 'generating',
@@ -294,7 +296,9 @@ export async function optimizeFleetForMap(
     totalSteps: 1,
     message: activeQuest
       ? `Generating quest-compliant (${activeQuest.id}) candidates for ${mapId}...`
-      : `Generating candidate compositions for ${mapId}...`,
+      : keepEquipped
+        ? `Evaluating user-equipped candidates for ${mapId}...`
+        : `Generating candidate compositions for ${mapId}...`,
   });
 
   const availableShips = filterAvailableShips(arsenal, masterCatalog, constraints);
@@ -331,7 +335,7 @@ export async function optimizeFleetForMap(
       constraints,
     );
 
-    const solvedPlan = solveFleetEquipment({
+    const solvedPlan = buildPlan({
       mapId,
       archetype,
       ships: selection.selected,
@@ -364,7 +368,7 @@ export async function optimizeFleetForMap(
     phase: 'generating',
     completedSteps: 1,
     totalSteps: 1,
-    message: `Generated ${initialCandidates.length} equipped candidate fleets for ${mapId}.`,
+    message: `Generated ${initialCandidates.length} ${keepEquipped ? 'user-equipped' : 'equipped'} candidate fleets for ${mapId}.`,
   });
 
   const isQuestValid = (candidate: FleetCandidatePlan): boolean => {
@@ -422,7 +426,7 @@ export async function optimizeFleetForMap(
         ) {
           continue;
         }
-        const mutatedPlan = solveFleetEquipment({
+        const mutatedPlan = buildPlan({
           mapId,
           archetype: meta.archetype,
           ships: swapped,
@@ -438,6 +442,10 @@ export async function optimizeFleetForMap(
           candidate: finalizeMutation(mutatedPlan, `swap-${reserve.ownedShip.instanceId}`),
         });
       }
+    }
+
+    if (keepEquipped) {
+      return mutations;
     }
 
     // 2. Fighter <-> Bomber tradeoff when carriers & enemy air power exist
@@ -513,6 +521,7 @@ export * from './types';
 export * from './shipScorer';
 export * from './archetypes';
 export * from './equipSolver';
+export * from './equipmentOwnership';
 export * from './ranker';
 export * from './tournament';
 export * from './lbasAndSupport';

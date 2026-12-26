@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_MASTER_ENEMY_COMPS_URL,
   loadEnemyCompsFromUrl,
@@ -12,12 +12,15 @@ import {
 import type { MasterDataCatalog } from './data/masterData';
 import {
   SimulatorPool,
+  buildEquipmentHolderMap,
+  countPreEquippedShips,
   createBrowserSimulatorWorker,
   getQuestPreset,
   isLbasMap,
   optimizeFleetForMap,
 } from './engine';
 import type {
+  EquipmentMode,
   FleetCandidatePlan,
   MoraleMode,
   OptimizerProgress,
@@ -79,11 +82,21 @@ export function App() {
   const [mapId, setMapId] = useState<MapId>('2-5');
   const [phase, setPhase] = useState<number>(1);
   const [moraleMode, setMoraleMode] = useState<MoraleMode>('normal');
+  const [equipmentMode, setEquipmentMode] = useState<EquipmentMode>('optimize');
   const [precisionPreset, setPrecisionPreset] = useState<PrecisionPreset>('fast');
   const [questPresetId, setQuestPresetId] = useState<string>('');
   const [enableLbas, setEnableLbas] = useState<boolean>(() => isLbasMap('2-5'));
   const [enableNodeSupport, setEnableNodeSupport] = useState<boolean>(false);
   const [enableBossSupport, setEnableBossSupport] = useState<boolean>(false);
+
+  const equipmentHolders = useMemo(
+    () => buildEquipmentHolderMap(arsenal, masterCatalog),
+    [arsenal, masterCatalog],
+  );
+  const preEquippedShipCount = useMemo(
+    () => countPreEquippedShips(arsenal),
+    [arsenal],
+  );
 
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState<OptimizerProgress | null>(null);
@@ -235,6 +248,7 @@ export function App() {
         constraints: {
           excludedShipInstanceIds: excludedIds,
           moraleMode,
+          equipmentMode,
           phase,
           questPresetId: questPresetId || undefined,
           enableLbas,
@@ -271,6 +285,7 @@ export function App() {
     mapId,
     excludedIds,
     moraleMode,
+    equipmentMode,
     phase,
     precisionPreset,
     questPresetId,
@@ -293,6 +308,7 @@ export function App() {
       if (!enemyCatalog) return;
       const json = exportToSimulatorJson(candidate, enemyCatalog, 1000, {
         moraleMode,
+        equipmentMode,
         phase,
         questPresetId: questPresetId || undefined,
         enableLbas,
@@ -305,6 +321,7 @@ export function App() {
     [
       enemyCatalog,
       moraleMode,
+      equipmentMode,
       phase,
       questPresetId,
       enableLbas,
@@ -399,6 +416,9 @@ export function App() {
             onPhaseChange={setPhase}
             moraleMode={moraleMode}
             onMoraleModeChange={setMoraleMode}
+            equipmentMode={equipmentMode}
+            onEquipmentModeChange={setEquipmentMode}
+            preEquippedShipCount={preEquippedShipCount}
             precisionPreset={precisionPreset}
             onPrecisionPresetChange={setPrecisionPreset}
             questPresetId={questPresetId}
@@ -428,6 +448,7 @@ export function App() {
             <ResultsDashboard
               result={result}
               catalog={masterCatalog}
+              equipmentHolders={equipmentHolders}
               onCopyDeckBuilder={handleCopyDeckBuilder}
               onCopySimulator={handleCopySimulator}
             />

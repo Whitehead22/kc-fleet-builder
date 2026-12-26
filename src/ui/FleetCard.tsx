@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getEquipmentById, type MasterDataCatalog } from '../data/masterData';
 import {
   calculateFleetSpeed,
+  getEquipmentTransferHolder,
+  getRequiredEquipmentTransfers,
+  type EquipmentHolderInfo,
   type FleetCandidatePlan,
   type ParetoTag,
   type VerifiedFleetCandidate,
@@ -11,6 +14,7 @@ import type { OwnedEquipment } from '../types/domain';
 export type FleetCardProps = {
   verified: VerifiedFleetCandidate;
   catalog: MasterDataCatalog | null;
+  equipmentHolders?: ReadonlyMap<number, EquipmentHolderInfo>;
   highlightTitle?: string;
   onCopyDeckBuilder: (candidate: FleetCandidatePlan) => void;
   onCopySimulator: (candidate: FleetCandidatePlan) => void;
@@ -129,12 +133,14 @@ const kpiValueStyle: CSSProperties = {
 export function FleetCard({
   verified,
   catalog,
+  equipmentHolders,
   highlightTitle,
   onCopyDeckBuilder,
   onCopySimulator,
 }: FleetCardProps) {
   const { candidate, simulation, paretoTags } = verified;
   const [copiedTarget, setCopiedTarget] = useState<'deckbuilder' | 'simulator' | null>(null);
+  const [showTransfers, setShowTransfers] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -165,6 +171,9 @@ export function FleetCard({
   const routeInfo = formatBestRoute(candidate);
   const airRatioOk =
     candidate.targetAirPower <= 0 || candidate.totalFighterPower >= candidate.targetAirPower;
+  const transfers = getRequiredEquipmentTransfers(candidate, equipmentHolders);
+  const hasOwnershipData = Boolean(equipmentHolders && equipmentHolders.size > 0);
+  const isKeepEquipped = candidate.equipmentMode === 'keep-equipped';
 
   return (
     <article className="fleet-card" style={cardStyle}>
@@ -207,7 +216,7 @@ export function FleetCard({
           </div>
         )}
 
-        {(paretoTags.length > 0 || candidate.questCompliance) && (
+        {(paretoTags.length > 0 || candidate.questCompliance || isKeepEquipped) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
             {paretoTags.map((tag) => {
               const meta = PARETO_TAG_META[tag];
@@ -228,6 +237,21 @@ export function FleetCard({
                 </span>
               );
             })}
+            {isKeepEquipped && (
+              <span
+                style={{
+                  padding: '0.18rem 0.55rem',
+                  borderRadius: '999px',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  background: 'rgba(168, 85, 247, 0.16)',
+                  border: '1px solid rgba(168, 85, 247, 0.45)',
+                  color: '#d8b4fe',
+                }}
+              >
+                User&apos;s Equipped Gear
+              </span>
+            )}
             {candidate.questCompliance && (
               <span
                 title={
@@ -459,33 +483,107 @@ export function FleetCard({
                 fontSize: '0.76rem',
               }}
             >
-              {ship.slots.map((eq, slotIdx) => (
-                <span
-                  key={slotIdx}
-                  style={{
-                    padding: '0.15rem 0.45rem',
-                    borderRadius: '5px',
-                    background: '#111827',
-                    border: '1px solid #1e293b',
-                    color: eq ? '#e2e8f0' : '#64748b',
-                  }}
-                >
-                  {eq ? formatEquipmentLabel(eq, catalog) : 'Empty'}
-                </span>
-              ))}
-              {ship.exSlot && (
-                <span
-                  style={{
-                    padding: '0.15rem 0.45rem',
-                    borderRadius: '5px',
-                    background: 'rgba(168, 85, 247, 0.12)',
-                    border: '1px solid rgba(168, 85, 247, 0.3)',
-                    color: '#d8b4fe',
-                  }}
-                >
-                  Ex: {formatEquipmentLabel(ship.exSlot, catalog)}
-                </span>
-              )}
+              {ship.slots.map((eq, slotIdx) => {
+                const slotCap = ship.masterShip.slots[slotIdx] ?? 0;
+                const holder = eq
+                  ? getEquipmentTransferHolder(
+                      eq.instanceId,
+                      ship.ownedShip.instanceId,
+                      equipmentHolders,
+                    )
+                  : null;
+                return (
+                  <span
+                    key={slotIdx}
+                    title={
+                      holder
+                        ? `Currently equipped on ${holder.shipName} (${holder.shipType} Lv.${holder.shipLevel})`
+                        : slotCap > 0
+                          ? `Plane slot capacity: ${slotCap}`
+                          : undefined
+                    }
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.28rem',
+                      padding: '0.15rem 0.45rem',
+                      borderRadius: '5px',
+                      background: holder ? 'rgba(251, 191, 36, 0.08)' : '#111827',
+                      border: `1px solid ${holder ? 'rgba(251, 191, 36, 0.4)' : '#1e293b'}`,
+                      color: eq ? '#e2e8f0' : '#64748b',
+                    }}
+                  >
+                    {slotCap > 0 && (
+                      <span
+                        title={`Plane slot capacity: ${slotCap}`}
+                        style={{
+                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          color: '#7dd3fc',
+                        }}
+                      >
+                        [{slotCap}]
+                      </span>
+                    )}
+                    <span>{eq ? formatEquipmentLabel(eq, catalog) : 'Empty'}</span>
+                    {holder && (
+                      <span
+                        style={{
+                          fontSize: '0.69rem',
+                          fontWeight: 600,
+                          color: '#fbbf24',
+                        }}
+                      >
+                        ⇄ {holder.shipName}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
+              {ship.exSlot && (() => {
+                const exHolder = getEquipmentTransferHolder(
+                  ship.exSlot.instanceId,
+                  ship.ownedShip.instanceId,
+                  equipmentHolders,
+                );
+                return (
+                  <span
+                    title={
+                      exHolder
+                        ? `Currently equipped on ${exHolder.shipName} (${exHolder.shipType} Lv.${exHolder.shipLevel})`
+                        : undefined
+                    }
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.28rem',
+                      padding: '0.15rem 0.45rem',
+                      borderRadius: '5px',
+                      background: exHolder
+                        ? 'rgba(251, 191, 36, 0.1)'
+                        : 'rgba(168, 85, 247, 0.12)',
+                      border: `1px solid ${
+                        exHolder ? 'rgba(251, 191, 36, 0.4)' : 'rgba(168, 85, 247, 0.3)'
+                      }`,
+                      color: '#d8b4fe',
+                    }}
+                  >
+                    <span>Ex: {formatEquipmentLabel(ship.exSlot, catalog)}</span>
+                    {exHolder && (
+                      <span
+                        style={{
+                          fontSize: '0.69rem',
+                          fontWeight: 600,
+                          color: '#fbbf24',
+                        }}
+                      >
+                        ⇄ {exHolder.shipName}
+                      </span>
+                    )}
+                  </span>
+                );
+              })()}
             </div>
           </li>
         ))}
@@ -554,20 +652,58 @@ export function FleetCard({
                 </span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.28rem', fontSize: '0.74rem' }}>
-                {sq.equipment.map((eq, i) => (
-                  <span
-                    key={`${sq.baseIndex}-${eq.instanceId}-${i}`}
-                    style={{
-                      padding: '0.12rem 0.42rem',
-                      borderRadius: '5px',
-                      background: '#111827',
-                      border: '1px solid #1e293b',
-                      color: '#cbd5e1',
-                    }}
-                  >
-                    {formatEquipmentLabel(eq, catalog)}
-                  </span>
-                ))}
+                {sq.equipment.map((eq, i) => {
+                  const slotCap = sq.slots[i] ?? 0;
+                  const holder = getEquipmentTransferHolder(eq.instanceId, null, equipmentHolders);
+                  return (
+                    <span
+                      key={`${sq.baseIndex}-${eq.instanceId}-${i}`}
+                      title={
+                        holder
+                          ? `Currently equipped on ${holder.shipName} (${holder.shipType} Lv.${holder.shipLevel})`
+                          : slotCap > 0
+                            ? `LBAS slot capacity: ${slotCap}`
+                            : undefined
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.26rem',
+                        padding: '0.12rem 0.42rem',
+                        borderRadius: '5px',
+                        background: holder ? 'rgba(251, 191, 36, 0.08)' : '#111827',
+                        border: `1px solid ${holder ? 'rgba(251, 191, 36, 0.4)' : '#1e293b'}`,
+                        color: '#cbd5e1',
+                      }}
+                    >
+                      {slotCap > 0 && (
+                        <span
+                          title={`LBAS slot capacity: ${slotCap}`}
+                          style={{
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            color: '#7dd3fc',
+                          }}
+                        >
+                          [{slotCap}]
+                        </span>
+                      )}
+                      <span>{formatEquipmentLabel(eq, catalog)}</span>
+                      {holder && (
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            color: '#fbbf24',
+                          }}
+                        >
+                          ⇄ {holder.shipName}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -622,27 +758,153 @@ export function FleetCard({
                     ships)
                   </strong>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.28rem', fontSize: '0.74rem' }}>
-                    {plan.ships.map((sp) => (
-                      <span
-                        key={sp.ownedShip.instanceId}
-                        title={sp.equipment.map((eq) => formatEquipmentLabel(eq, catalog)).join(', ')}
-                        style={{
-                          padding: '0.12rem 0.42rem',
-                          borderRadius: '5px',
-                          background: '#111827',
-                          border: '1px solid #1e293b',
-                          color: '#cbd5e1',
-                        }}
-                      >
-                        {sp.masterShip.name} ({sp.masterShip.type}) &middot; {sp.equipment.length}{' '}
-                        gear
-                      </span>
-                    ))}
+                    {plan.ships.map((sp) => {
+                      const gearLines = sp.equipment.map((eq) => {
+                        const holder = getEquipmentTransferHolder(
+                          eq.instanceId,
+                          sp.ownedShip.instanceId,
+                          equipmentHolders,
+                        );
+                        return holder
+                          ? `${formatEquipmentLabel(eq, catalog)} (⇄ ${holder.shipName})`
+                          : formatEquipmentLabel(eq, catalog);
+                      });
+                      const transferCount = sp.equipment.reduce(
+                        (count, eq) =>
+                          count +
+                          (getEquipmentTransferHolder(
+                            eq.instanceId,
+                            sp.ownedShip.instanceId,
+                            equipmentHolders,
+                          )
+                            ? 1
+                            : 0),
+                        0,
+                      );
+                      return (
+                        <span
+                          key={sp.ownedShip.instanceId}
+                          title={gearLines.join(', ')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.26rem',
+                            padding: '0.12rem 0.42rem',
+                            borderRadius: '5px',
+                            background: transferCount > 0 ? 'rgba(251, 191, 36, 0.08)' : '#111827',
+                            border: `1px solid ${
+                              transferCount > 0 ? 'rgba(251, 191, 36, 0.4)' : '#1e293b'
+                            }`,
+                            color: '#cbd5e1',
+                          }}
+                        >
+                          <span>
+                            {sp.masterShip.name} ({sp.masterShip.type}) &middot;{' '}
+                            {sp.equipment.length} gear
+                          </span>
+                          {transferCount > 0 && (
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontWeight: 600,
+                                color: '#fbbf24',
+                              }}
+                            >
+                              ⇄ {transferCount}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
           </div>
         )}
+
+      {/* Gear Transfers Summary */}
+      {hasOwnershipData &&
+        (transfers.length === 0 ? (
+          <div
+            className="fleet-transfers-clean"
+            style={{
+              fontSize: '0.77rem',
+              color: '#6ee7b7',
+              background: 'rgba(16, 185, 129, 0.08)',
+              border: '1px solid rgba(16, 185, 129, 0.25)',
+              borderRadius: '8px',
+              padding: '0.45rem 0.7rem',
+            }}
+          >
+            ✓ All recommended gear is available or already equipped on these ships (0 transfers)
+          </div>
+        ) : (
+          <div
+            className="fleet-transfers-section"
+            style={{
+              background: '#0f172a',
+              border: '1px solid rgba(251, 191, 36, 0.32)',
+              borderRadius: '8px',
+              overflow: 'hidden',
+              fontSize: '0.78rem',
+            }}
+          >
+            <button
+              type="button"
+              aria-expanded={showTransfers}
+              onClick={() => setShowTransfers((prev) => !prev)}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+                padding: '0.5rem 0.72rem',
+                background: 'rgba(251, 191, 36, 0.08)',
+                border: 'none',
+                color: '#fde68a',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              <span>⇄ Gear Transfers Needed ({transfers.length})</span>
+              <span style={{ color: '#fbbf24', fontSize: '0.72rem' }}>
+                {showTransfers ? 'Hide ▲' : 'Show ▼'}
+              </span>
+            </button>
+            {showTransfers && (
+              <ul
+                style={{
+                  listStyle: 'none',
+                  margin: 0,
+                  padding: '0.45rem 0.72rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.28rem',
+                  borderTop: '1px solid rgba(251, 191, 36, 0.2)',
+                  color: '#cbd5e1',
+                  fontSize: '0.75rem',
+                }}
+              >
+                {transfers.map((tr, i) => (
+                  <li key={`${tr.equipment.instanceId}-${tr.targetLabel}-${i}`}>
+                    Move{' '}
+                    <strong style={{ color: '#f8fafc' }}>
+                      {formatEquipmentLabel(tr.equipment, catalog)}
+                    </strong>{' '}
+                    from{' '}
+                    <span style={{ color: '#fbbf24', fontWeight: 600 }}>
+                      {tr.fromHolder.shipName}
+                    </span>{' '}
+                    → <span style={{ color: '#7dd3fc', fontWeight: 600 }}>{tr.targetLabel}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
 
       {/* Action Footer */}
       <footer

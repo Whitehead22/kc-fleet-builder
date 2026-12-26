@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import type { MasterDataCatalog } from '../data/masterData';
 import type {
+  EquipmentHolderInfo,
   FleetCandidatePlan,
   ParetoOptimizationResult,
   VerifiedFleetCandidate,
@@ -10,6 +11,7 @@ import { FleetCard } from './FleetCard';
 export type ResultsDashboardProps = {
   result: ParetoOptimizationResult;
   catalog: MasterDataCatalog | null;
+  equipmentHolders?: ReadonlyMap<number, EquipmentHolderInfo>;
   onCopyDeckBuilder: (candidate: FleetCandidatePlan) => void;
   onCopySimulator: (candidate: FleetCandidatePlan) => void;
 };
@@ -91,6 +93,7 @@ const paretoGridStyle: CSSProperties = {
 export function ResultsDashboard({
   result,
   catalog,
+  equipmentHolders,
   onCopyDeckBuilder,
   onCopySimulator,
 }: ResultsDashboardProps) {
@@ -159,6 +162,7 @@ export function ResultsDashboard({
               key={verified.candidate.id}
               verified={verified}
               catalog={catalog}
+              equipmentHolders={equipmentHolders}
               highlightTitle={titles.join(' & ')}
               onCopyDeckBuilder={onCopyDeckBuilder}
               onCopySimulator={onCopySimulator}
@@ -229,6 +233,7 @@ export function ResultsDashboard({
                   key={verified.candidate.id}
                   verified={verified}
                   catalog={catalog}
+                  equipmentHolders={equipmentHolders}
                   onCopyDeckBuilder={onCopyDeckBuilder}
                   onCopySimulator={onCopySimulator}
                 />
