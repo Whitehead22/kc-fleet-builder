@@ -14,6 +14,7 @@ export type ResultsDashboardProps = {
   equipmentHolders?: ReadonlyMap<number, EquipmentHolderInfo>;
   onCopyDeckBuilder: (candidate: FleetCandidatePlan) => void;
   onCopySimulator: (candidate: FleetCandidatePlan) => void;
+  onDownloadImage?: (verified: VerifiedFleetCandidate, highlightTitle?: string) => void;
 };
 
 interface DeduplicatedWinner {
@@ -96,6 +97,7 @@ export function ResultsDashboard({
   equipmentHolders,
   onCopyDeckBuilder,
   onCopySimulator,
+  onDownloadImage,
 }: ResultsDashboardProps) {
   const [showAdditional, setShowAdditional] = useState(false);
 
@@ -166,6 +168,7 @@ export function ResultsDashboard({
               highlightTitle={titles.join(' & ')}
               onCopyDeckBuilder={onCopyDeckBuilder}
               onCopySimulator={onCopySimulator}
+              onDownloadImage={onDownloadImage}
             />
           ))}
         </div>
@@ -236,6 +239,7 @@ export function ResultsDashboard({
                   equipmentHolders={equipmentHolders}
                   onCopyDeckBuilder={onCopyDeckBuilder}
                   onCopySimulator={onCopySimulator}
+                  onDownloadImage={onDownloadImage}
                 />
               ))}
             </div>

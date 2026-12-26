@@ -417,6 +417,22 @@ function main() {
   cpSync(join(SIM_VENDOR_SRC_DIR, 'js'), join(SIM_VENDOR_OUT_DIR, 'js'), {
     recursive: true,
   });
+  const workerScriptOrder = [
+    'js/kcSHIPDATA.js',
+    'js/kcEQDATA.js',
+    'js/shared.js',
+    'js/kcships.js',
+    'js/kcsim.js',
+    'js/kcsimcombined.js',
+    'js/simulator-ui/common.js',
+    'js/simulator-ui/time-battle.js',
+    'js/simulator-ui/sim-interface.js',
+  ];
+  const bundledWorkerLibs = workerScriptOrder
+    .map((relPath) => `// --- ${relPath} ---\n${readFileSync(join(SIM_VENDOR_SRC_DIR, relPath), 'utf8')}`)
+    .join('\n;\n');
+  writeFileSync(join(SIM_VENDOR_OUT_DIR, 'kancolle-replay-bundle.js'), bundledWorkerLibs + '\n', 'utf8');
+
   writeFileSync(
     join(SIM_VENDOR_OUT_DIR, 'worker-bridge.js'),
     [
@@ -424,17 +440,7 @@ function main() {
       '  self.postMessage({ type: "error", message: (err && err.stack) || (msg + " (" + url + ":" + line + ":" + col + ")") });',
       '};',
       'try {',
-      '  importScripts(',
-      '    "js/kcSHIPDATA.js",',
-      '    "js/kcEQDATA.js",',
-      '    "js/shared.js",',
-      '    "js/kcships.js",',
-      '    "js/kcsim.js",',
-      '    "js/kcsimcombined.js",',
-      '    "js/simulator-ui/common.js",',
-      '    "js/simulator-ui/time-battle.js",',
-      '    "js/simulator-ui/sim-interface.js"',
-      '  );',
+      '  importScripts("kancolle-replay-bundle.js");',
       '} catch (err) {',
       '  self.postMessage({ type: "error", message: "importScripts failed: " + String(err && err.stack || err) });',
       '}',

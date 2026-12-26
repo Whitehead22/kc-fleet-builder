@@ -136,3 +136,56 @@ export function saveExcludedShipIds(ids: number[]): void {
     // Gracefully ignore QuotaExceededError or restricted storage access
   }
 }
+
+const INCLUDED_SHIP_IDS_STORAGE_KEY = 'kc-fleet-builder:included-ship-ids';
+
+/**
+ * Loads included ship instance IDs from `localStorage`, returning `[]`
+ * when unavailable, missing, or malformed.
+ */
+export function loadIncludedShipIds(): number[] {
+  const storage = getSafeStorage();
+  if (!storage) {
+    return [];
+  }
+
+  try {
+    const raw = storage.getItem(INCLUDED_SHIP_IDS_STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const unique = new Set<number>();
+    for (const item of parsed) {
+      if (typeof item === 'number' && Number.isInteger(item) && item > 0) {
+        unique.add(item);
+      }
+    }
+    return Array.from(unique);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists included ship instance IDs to `localStorage`, silently ignoring
+ * storage unavailability or `QuotaExceededError`.
+ */
+export function saveIncludedShipIds(ids: number[]): void {
+  const storage = getSafeStorage();
+  if (!storage) {
+    return;
+  }
+
+  try {
+    const normalized = Array.from(
+      new Set(ids.filter((id) => typeof id === 'number' && Number.isInteger(id) && id > 0)),
+    );
+    storage.setItem(INCLUDED_SHIP_IDS_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // Gracefully ignore QuotaExceededError or restricted storage access
+  }
+}

@@ -405,25 +405,53 @@ button.pill[aria-pressed='true'] {
   font-size: 0.9rem;
 }
 
+.badge-included {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.roster-include-hint {
+  background: rgba(16, 185, 129, 0.09);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  border-radius: 8px;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.8rem;
+  color: #d1fae5;
+  line-height: 1.4;
+  margin-bottom: 0.75rem;
+}
+
 .roster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
   gap: 0.5rem;
-  max-height: 260px;
+  max-height: 280px;
   overflow-y: auto;
   padding-right: 0.25rem;
 }
 
-.roster-grid label {
+.roster-item {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.45rem 0.6rem;
+  padding: 0.48rem 0.6rem;
   border-radius: 8px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  cursor: pointer;
   font-size: 0.84rem;
+}
+
+.roster-item-included {
+  border-color: rgba(16, 185, 129, 0.6);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.roster-item-excluded {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.08);
+  opacity: 0.78;
 }
 
 .roster-item-info {
@@ -431,6 +459,7 @@ button.pill[aria-pressed='true'] {
   flex-direction: column;
   gap: 0.15rem;
   min-width: 0;
+  flex: 1;
 }
 
 .roster-item-name {
@@ -449,9 +478,36 @@ button.pill[aria-pressed='true'] {
   color: var(--text-secondary);
 }
 
-.roster-item-status {
-  margin-left: auto;
+.roster-item-actions {
+  display: flex;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.roster-toggle-btn {
+  padding: 0.22rem 0.42rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: #09101f;
+  color: #94a3b8;
   font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.roster-toggle-include:hover,
+.roster-toggle-include.active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #6ee7b7;
+}
+
+.roster-toggle-exclude:hover,
+.roster-toggle-exclude.active {
+  background: rgba(248, 113, 113, 0.22);
+  border-color: rgba(248, 113, 113, 0.65);
   color: #fca5a5;
 }
 

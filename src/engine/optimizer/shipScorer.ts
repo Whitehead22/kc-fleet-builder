@@ -275,9 +275,47 @@ function getDefaultRoleForType(
 }
 
 /**
+ * Resolves valid, non-excluded included ships from `availableShips`,
+ * deduplicating by `baseShipRootId` (keeping highest level / lowest instanceId).
+ */
+export function resolveIncludedShips(
+  availableShips: readonly AvailableShip[],
+  catalog: MasterDataCatalog,
+  constraints?: OptimizerConstraints,
+): AvailableShip[] {
+  const rawIds = constraints?.includedShipInstanceIds;
+  if (!rawIds || rawIds.length === 0) {
+    return [];
+  }
+
+  const includedIdSet = new Set<number>(rawIds);
+  const matching = availableShips
+    .filter((entry) => includedIdSet.has(entry.ownedShip.instanceId))
+    .sort(
+      (a, b) =>
+        b.ownedShip.level - a.ownedShip.level ||
+        a.ownedShip.instanceId - b.ownedShip.instanceId,
+    );
+
+  const deduped: AvailableShip[] = [];
+  const seenRoots = new Set<number>();
+  for (const entry of matching) {
+    const rootId = getBaseShipRootId(entry.masterShip.id, catalog);
+    if (seenRoots.has(rootId)) continue;
+    seenRoots.add(rootId);
+    deduped.push(entry);
+  }
+  return deduped;
+}
+
+/**
  * Selects best-in-slot ships matching an archetype's ordered `shipTypes`,
- * enforcing speed constraints, maxFleetSize, unique `instanceId`, and unique
- * `baseShipRootId` (no duplicate remodels in the same fleet).
+ * enforcing speed constraints, maxFleetSize, unique `instanceId`, unique
+ * `baseShipRootId` (no duplicate remodels in the same fleet), and optional
+ * `includedShipInstanceIds`:
+ * - If `0 < included.length <= fleetSize`: every included ship MUST be placed.
+ * - If `included.length > fleetSize`: all fleet & reserve ships are picked
+ *   exclusively from the included roster pool.
  *
  * Also collects top reserve candidates per slot class/role for Stage 2 swap
  * refinement. Returns `null` if the archetype cannot be completely filled.
@@ -288,41 +326,127 @@ export function selectShipsForArchetype(
   catalog: MasterDataCatalog,
   constraints?: OptimizerConstraints,
 ): ArchetypeShipSelection | null {
+  const fleetSize = archetype.shipTypes.length;
   if (
     constraints?.maxFleetSize !== undefined &&
-    archetype.shipTypes.length > constraints.maxFleetSize
+    fleetSize > constraints.maxFleetSize
   ) {
     return null;
   }
 
-  if (archetype.shipTypes.length === 0) {
+  if (fleetSize === 0) {
     return null;
   }
 
   const requireFast = Boolean(archetype.requiresFast || archetype.requiresFastPlus);
+  const includedPool = resolveIncludedShips(availableShips, catalog, constraints);
+  const isRosterPoolMode = includedPool.length > fleetSize;
+  const isMustIncludeMode = includedPool.length > 0 && includedPool.length <= fleetSize;
+  const candidatePool = isRosterPoolMode ? includedPool : availableShips;
 
   const rootIdByInstance = new Map<number, number>();
-  for (const entry of availableShips) {
+  for (const entry of candidatePool) {
     rootIdByInstance.set(
       entry.ownedShip.instanceId,
       getBaseShipRootId(entry.masterShip.id, catalog),
     );
   }
 
+  const slotRoles: ShipRole[] = archetype.shipTypes.map(
+    (requestedType, i) =>
+      archetype.preferredRoles?.[i] ??
+      getDefaultRoleForType(requestedType, archetype.requiresFastPlus),
+  );
+
+  const selectedSlots: Array<SelectedShipSlot | null> = new Array(fleetSize).fill(null);
   const usedInstanceIds = new Set<number>();
   const usedRootIds = new Set<number>();
-  const selected: SelectedShipSlot[] = [];
 
-  for (let i = 0; i < archetype.shipTypes.length; i += 1) {
+  // Must-include mode: assign all included ships to distinct compatible slots maximizing total role score.
+  if (isMustIncludeMode) {
+    for (const reqShip of includedPool) {
+      if (requireFast && reqShip.masterShip.speed < 10) {
+        return null;
+      }
+    }
+
+    const compatibleSlotsByReq: Array<Array<{ slotIdx: number; score: number }>> =
+      includedPool.map((reqShip) => {
+        const list: Array<{ slotIdx: number; score: number }> = [];
+        for (let slotIdx = 0; slotIdx < fleetSize; slotIdx += 1) {
+          if (matchesShipType(reqShip.masterShip.type, archetype.shipTypes[slotIdx])) {
+            list.push({
+              slotIdx,
+              score: scoreShipForRole(
+                reqShip.ownedShip,
+                reqShip.masterShip,
+                slotRoles[slotIdx],
+                archetype.mapId,
+              ),
+            });
+          }
+        }
+        return list;
+      });
+
+    if (compatibleSlotsByReq.some((slots) => slots.length === 0)) {
+      return null;
+    }
+
+    let bestAssignment: number[] | null = null;
+    let bestTotalScore = -Infinity;
+    const currentAssignment: number[] = new Array(includedPool.length).fill(-1);
+    const slotTaken = new Array<boolean>(fleetSize).fill(false);
+
+    const search = (reqIdx: number, totalScore: number): void => {
+      if (reqIdx === includedPool.length) {
+        if (totalScore > bestTotalScore) {
+          bestTotalScore = totalScore;
+          bestAssignment = [...currentAssignment];
+        }
+        return;
+      }
+      for (const option of compatibleSlotsByReq[reqIdx]!) {
+        if (slotTaken[option.slotIdx]) continue;
+        slotTaken[option.slotIdx] = true;
+        currentAssignment[reqIdx] = option.slotIdx;
+        search(reqIdx + 1, totalScore + option.score);
+        slotTaken[option.slotIdx] = false;
+      }
+    };
+
+    search(0, 0);
+    if (bestAssignment === null) {
+      return null;
+    }
+
+    const chosenAssignment: number[] = bestAssignment;
+    for (let reqIdx = 0; reqIdx < includedPool.length; reqIdx += 1) {
+      const slotIdx = chosenAssignment[reqIdx]!;
+      const reqShip = includedPool[reqIdx]!;
+      const instId = reqShip.ownedShip.instanceId;
+      usedInstanceIds.add(instId);
+      usedRootIds.add(rootIdByInstance.get(instId)!);
+      selectedSlots[slotIdx] = {
+        ownedShip: reqShip.ownedShip,
+        masterShip: reqShip.masterShip,
+        role: slotRoles[slotIdx]!,
+      };
+    }
+  }
+
+  for (let i = 0; i < fleetSize; i += 1) {
+    if (selectedSlots[i] !== null) {
+      continue;
+    }
+
     const requestedType = archetype.shipTypes[i];
-    const role =
-      archetype.preferredRoles?.[i] ??
-      getDefaultRoleForType(requestedType, archetype.requiresFastPlus);
+    const role = slotRoles[i]!;
 
     let bestCandidate: AvailableShip | null = null;
     let bestScore = -Infinity;
 
-    for (const candidate of availableShips) {
+    for (const candidate of candidatePool) {
       const instanceId = candidate.ownedShip.instanceId;
       if (usedInstanceIds.has(instanceId)) {
         continue;
@@ -370,11 +494,18 @@ export function selectShipsForArchetype(
     usedInstanceIds.add(chosenInstanceId);
     usedRootIds.add(chosenRootId);
 
-    selected.push({
+    selectedSlots[i] = {
       ownedShip: bestCandidate.ownedShip,
       masterShip: bestCandidate.masterShip,
       role,
-    });
+    };
+  }
+
+  const selected = selectedSlots.filter(
+    (slot): slot is SelectedShipSlot => slot !== null,
+  );
+  if (selected.length !== fleetSize) {
+    return null;
   }
 
   // Collect top reserve candidates per unique (requestedType, role) for Stage 2 swaps.
@@ -383,18 +514,16 @@ export function selectShipsForArchetype(
   const reserveRootIds = new Set<number>();
   const seenGroups = new Set<string>();
 
-  for (let i = 0; i < archetype.shipTypes.length; i += 1) {
+  for (let i = 0; i < fleetSize; i += 1) {
     const requestedType = archetype.shipTypes[i].toUpperCase();
-    const role =
-      archetype.preferredRoles?.[i] ??
-      getDefaultRoleForType(requestedType, archetype.requiresFastPlus);
+    const role = slotRoles[i]!;
     const groupKey = `${requestedType}:${role}`;
     if (seenGroups.has(groupKey)) {
       continue;
     }
     seenGroups.add(groupKey);
 
-    const eligible = availableShips
+    const eligible = candidatePool
       .filter((candidate) => {
         const instanceId = candidate.ownedShip.instanceId;
         const rootId = rootIdByInstance.get(instanceId)!;

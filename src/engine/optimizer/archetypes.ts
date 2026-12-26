@@ -5,6 +5,7 @@ import type { FleetRoutingContext, FleetShipRoutingInfo } from '../routing/types
 import {
   filterAvailableShips,
   getBaseShipRootId,
+  resolveIncludedShips,
   selectShipsForArchetype,
 } from './shipScorer';
 import type { FleetArchetype, OptimizerConstraints, ShipRole } from './types';
@@ -1074,8 +1075,15 @@ function enumerateMultisets(
   targetSize: number,
   budgetRemaining: { count: number },
   results: string[][],
+  requiredSeed: readonly string[] = [],
 ): void {
-  const current: string[] = [];
+  if (requiredSeed.length > targetSize) {
+    return;
+  }
+  const current: string[] = [...requiredSeed];
+  const seedTypeSet = new Set(requiredSeed);
+  const initialDistinct = seedTypeSet.size;
+  const maxDistinct = Math.max(MAX_DISTINCT_CLASSES, initialDistinct);
 
   function dfs(typeIdx: number, remaining: number, distinctUsed: number): void {
     if (budgetRemaining.count <= 0) {
@@ -1086,11 +1094,17 @@ function enumerateMultisets(
       budgetRemaining.count -= 1;
       return;
     }
-    if (typeIdx >= availableTypes.length || distinctUsed >= MAX_DISTINCT_CLASSES) {
+    if (typeIdx >= availableTypes.length) {
       return;
     }
 
     const { type, cap } = availableTypes[typeIdx];
+    const isNewDistinct = !seedTypeSet.has(type);
+    if (isNewDistinct && distinctUsed >= maxDistinct) {
+      dfs(typeIdx + 1, remaining, distinctUsed);
+      return;
+    }
+
     const maxTake = Math.min(cap, remaining);
 
     // Explore taking 1..maxTake of this type, then 0 (skipping it).
@@ -1098,7 +1112,7 @@ function enumerateMultisets(
       for (let k = 0; k < take; k += 1) {
         current.push(type);
       }
-      dfs(typeIdx + 1, remaining - take, distinctUsed + 1);
+      dfs(typeIdx + 1, remaining - take, distinctUsed + (isNewDistinct ? 1 : 0));
       for (let k = 0; k < take; k += 1) {
         current.pop();
       }
@@ -1110,7 +1124,7 @@ function enumerateMultisets(
     dfs(typeIdx + 1, remaining, distinctUsed);
   }
 
-  dfs(0, targetSize, 0);
+  dfs(0, targetSize - requiredSeed.length, initialDistinct);
 }
 
 interface ScoredDynamicCandidate {
@@ -1129,6 +1143,7 @@ export function generateDynamicArchetypes(
   mapId: MapId,
   availableShipTypes: ReadonlyMap<string, number>,
   phase?: number,
+  requiredShipTypes?: ReadonlyMap<string, number>,
 ): FleetArchetype[] {
   const routingDef = getMapRouting(mapId);
   const mapMaxShips = routingDef.maxShips ?? 6;
@@ -1148,29 +1163,51 @@ export function generateDynamicArchetypes(
     return [];
   }
 
+  // Normalize optional required ship types (must-include mode)
+  const requiredSeed: string[] = [];
+  const requiredCounts = new Map<string, number>();
+  if (requiredShipTypes) {
+    for (const [rawType, rawCount] of requiredShipTypes.entries()) {
+      const count = Math.floor(rawCount);
+      if (count <= 0) continue;
+      const type = rawType.toUpperCase();
+      requiredCounts.set(type, (requiredCounts.get(type) ?? 0) + count);
+      for (let k = 0; k < count; k += 1) {
+        requiredSeed.push(type);
+      }
+    }
+  }
+
   const orderedTypes: Array<{ type: string; cap: number }> = [];
   const added = new Set<string>();
 
   for (const type of SHIP_TYPE_PRIORITY) {
-    const owned = normalizedCounts.get(type) ?? 0;
+    const owned = (normalizedCounts.get(type) ?? 0) - (requiredCounts.get(type) ?? 0);
     if (owned > 0) {
-      const cap = Math.min(owned, SHIP_TYPE_PER_FLEET_CAP[type] ?? mapMaxShips);
-      orderedTypes.push({ type, cap });
+      const baseCap = SHIP_TYPE_PER_FLEET_CAP[type] ?? mapMaxShips;
+      const cap = Math.min(owned, Math.max(0, baseCap - (requiredCounts.get(type) ?? 0)));
+      if (cap > 0) {
+        orderedTypes.push({ type, cap });
+      }
       added.add(type);
     }
   }
-  for (const [type, owned] of normalizedCounts.entries()) {
+  for (const [type, rawOwned] of normalizedCounts.entries()) {
+    const owned = rawOwned - (requiredCounts.get(type) ?? 0);
     if (!added.has(type) && owned > 0) {
       orderedTypes.push({ type, cap: Math.min(owned, mapMaxShips) });
     }
   }
 
   // If the player has very few distinct classes, relax per-class caps to allow filling a fleet.
-  const maxUsableWithCaps = orderedTypes.reduce((sum, entry) => sum + entry.cap, 0);
+  const maxUsableWithCaps =
+    requiredSeed.length + orderedTypes.reduce((sum, entry) => sum + entry.cap, 0);
   const maxFleetSize = Math.min(mapMaxShips, totalShips);
   if (maxUsableWithCaps < maxFleetSize) {
     for (const entry of orderedTypes) {
-      entry.cap = Math.min(normalizedCounts.get(entry.type) ?? entry.cap, mapMaxShips);
+      const ownedRemaining =
+        (normalizedCounts.get(entry.type) ?? 0) - (requiredCounts.get(entry.type) ?? 0);
+      entry.cap = Math.min(Math.max(0, ownedRemaining), mapMaxShips);
     }
   }
 
@@ -1178,18 +1215,22 @@ export function generateDynamicArchetypes(
   const targetSizes: number[] = [];
   const candidateSizes = [maxFleetSize, 5, 4];
   for (const size of candidateSizes) {
-    if (size >= 1 && size <= maxFleetSize && !targetSizes.includes(size)) {
+    if (
+      size >= Math.max(1, requiredSeed.length) &&
+      size <= maxFleetSize &&
+      !targetSizes.includes(size)
+    ) {
       targetSizes.push(size);
     }
   }
-  if (targetSizes.length === 0) {
+  if (targetSizes.length === 0 && maxFleetSize >= requiredSeed.length) {
     targetSizes.push(maxFleetSize);
   }
 
   const rawComps: string[][] = [];
   const budget = { count: MAX_DYNAMIC_COMBINATIONS };
   for (const size of targetSizes) {
-    enumerateMultisets(orderedTypes, size, budget, rawComps);
+    enumerateMultisets(orderedTypes, size, budget, rawComps, requiredSeed);
   }
 
   const scored: ScoredDynamicCandidate[] = [];
@@ -1413,9 +1454,19 @@ export function generateCandidateArchetypes(
     return playableCurated;
   }
 
+  // Resolve included ships: if > map max fleet size, explore ONLY from includedPool;
+  // if 0 < count <= map max fleet size, seed requiredShipTypes so dynamic search always includes them.
+  const mapMaxShips = Math.min(
+    getMapRouting(mapId).maxShips ?? 6,
+    constraints?.maxFleetSize ?? 6,
+  );
+  const includedPool = resolveIncludedShips(availableShips, catalog, constraints);
+  const dynamicShipSource =
+    includedPool.length > mapMaxShips ? includedPool : availableShips;
+
   // Count distinct base-ship root IDs per ship type so duplicate remodels aren't double-counted.
   const rootsByType = new Map<string, Set<number>>();
-  for (const entry of availableShips) {
+  for (const entry of dynamicShipSource) {
     const type = entry.masterShip.type.toUpperCase();
     const rootId = getBaseShipRootId(entry.masterShip.id, catalog);
     let set = rootsByType.get(type);
@@ -1431,10 +1482,20 @@ export function generateCandidateArchetypes(
     availableShipTypes.set(type, roots.size);
   }
 
+  let requiredShipTypes: Map<string, number> | undefined;
+  if (includedPool.length > 0 && includedPool.length <= mapMaxShips) {
+    requiredShipTypes = new Map<string, number>();
+    for (const entry of includedPool) {
+      const type = entry.masterShip.type.toUpperCase();
+      requiredShipTypes.set(type, (requiredShipTypes.get(type) ?? 0) + 1);
+    }
+  }
+
   const dynamicCandidates = generateDynamicArchetypes(
     mapId,
     availableShipTypes,
     constraints?.phase,
+    requiredShipTypes,
   );
 
   const playableDynamic: FleetArchetype[] = [];
