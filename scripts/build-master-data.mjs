@@ -3,8 +3,8 @@
  * Compiles vendor KanColle master data (`kcSHIPDATA.js`, `kcEQDATA.js`) and
  * English translations (`kc3-translations`) into clean, typed JSON catalogs in
  * `public/vendor/master-ships.json`, `public/vendor/master-equipment.json`,
- * `public/vendor/master-enemy-comps.json`, and copies `kancolle-replay` worker
- * assets into `public/vendor/kancolle-replay/`.
+ * `public/vendor/master-enemy-comps.json`, `public/vendor/master-map-edges.json`,
+ * and copies `kancolle-replay` worker assets into `public/vendor/kancolle-replay/`.
  */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,6 +18,7 @@ const ROOT = resolve(__dirname, '..');
 const SHIP_DATA_PATH = join(ROOT, 'vendor/kancolle-replay/js/kcSHIPDATA.js');
 const EQ_DATA_PATH = join(ROOT, 'vendor/kancolle-replay/js/kcEQDATA.js');
 const ENEMY_COMP_DATA_PATH = join(ROOT, 'vendor/kancolle-replay/js/kcENEMYCOMP.js');
+const EDGES_DATA_PATH = join(ROOT, 'vendor/kancolle-replay/js/kcEDGES.js');
 const SHIP_TRANS_PATH = join(ROOT, 'vendor/kc3-translations/data/en/ships.json');
 const ITEM_TRANS_PATH = join(ROOT, 'vendor/kc3-translations/data/en/items.json');
 const STYPE_TRANS_PATH = join(ROOT, 'vendor/kc3-translations/data/en/stype.json');
@@ -26,6 +27,7 @@ const OUT_DIR = join(ROOT, 'public/vendor');
 const OUT_SHIPS_PATH = join(OUT_DIR, 'master-ships.json');
 const OUT_EQ_PATH = join(OUT_DIR, 'master-equipment.json');
 const OUT_ENEMY_COMPS_PATH = join(OUT_DIR, 'master-enemy-comps.json');
+const OUT_MAP_EDGES_PATH = join(OUT_DIR, 'master-map-edges.json');
 
 const SIM_VENDOR_SRC_DIR = join(ROOT, 'vendor/kancolle-replay');
 const SIM_VENDOR_OUT_DIR = join(OUT_DIR, 'kancolle-replay');
@@ -294,10 +296,58 @@ function compileEnemyComps(rawEnemyComps, rawShipData) {
   return catalog;
 }
 
+const VALID_WORLD_MAP_COUNTS = {
+  1: 6,
+  2: 5,
+  3: 5,
+  4: 5,
+  5: 5,
+  6: 5,
+  7: 5,
+};
+
+function normalizeEdgeNode(node) {
+  if (typeof node !== 'string') return '';
+  const trimmed = node.trim();
+  return trimmed === 'Start' ? 'START' : trimmed;
+}
+
+function compileMapEdges(rawEdges) {
+  const result = {};
+
+  for (let world = 1; world <= 7; world += 1) {
+    const maxMap = VALID_WORLD_MAP_COUNTS[world];
+    for (let map = 1; map <= maxMap; map += 1) {
+      const mapId = `${world}-${map}`;
+      const rawMapEdges = rawEdges?.[`World ${mapId}`];
+      if (!rawMapEdges || typeof rawMapEdges !== 'object') continue;
+
+      const adjacency = new Map();
+      for (const pair of Object.values(rawMapEdges)) {
+        if (!Array.isArray(pair) || pair.length < 2) continue;
+        const from = normalizeEdgeNode(pair[0]);
+        const to = normalizeEdgeNode(pair[1]);
+        if (!from || !to) continue;
+        if (!adjacency.has(from)) adjacency.set(from, new Set());
+        adjacency.get(from).add(to);
+      }
+
+      const sortedGraph = {};
+      for (const from of [...adjacency.keys()].sort()) {
+        sortedGraph[from] = [...adjacency.get(from)].sort();
+      }
+      result[mapId] = sortedGraph;
+    }
+  }
+
+  return result;
+}
+
 function main() {
   const { SHIPDATA } = evalInSandbox(SHIP_DATA_PATH, ['SHIPDATA']);
   const { EQDATA, EQTDATA } = evalInSandbox(EQ_DATA_PATH, ['EQDATA', 'EQTDATA']);
   const { ENEMYCOMPS } = evalInSandbox(ENEMY_COMP_DATA_PATH, ['ENEMYCOMPS']);
+  const { EDGES } = evalInSandbox(EDGES_DATA_PATH, ['EDGES']);
 
   const shipTranslations = loadJsonIfExists(SHIP_TRANS_PATH, {});
   const itemTranslations = loadJsonIfExists(ITEM_TRANS_PATH, {});
@@ -307,11 +357,13 @@ function main() {
   const ships = compileShips(SHIPDATA, shipTranslations, stypeLookup);
   const equipment = compileEquipment(EQDATA, EQTDATA, itemTranslations);
   const enemyComps = compileEnemyComps(ENEMYCOMPS, SHIPDATA);
+  const mapEdges = compileMapEdges(EDGES);
 
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(OUT_SHIPS_PATH, JSON.stringify(ships, null, 2) + '\n', 'utf8');
   writeFileSync(OUT_EQ_PATH, JSON.stringify(equipment, null, 2) + '\n', 'utf8');
   writeFileSync(OUT_ENEMY_COMPS_PATH, JSON.stringify(enemyComps, null, 2) + '\n', 'utf8');
+  writeFileSync(OUT_MAP_EDGES_PATH, JSON.stringify(mapEdges, null, 2) + '\n', 'utf8');
 
   rmSync(SIM_VENDOR_OUT_DIR, { recursive: true, force: true });
   mkdirSync(SIM_VENDOR_OUT_DIR, { recursive: true });
@@ -375,8 +427,10 @@ function main() {
     0,
   );
 
+  const edgeMapCount = Object.keys(mapEdges).length;
+
   console.log(
-    `Built master data: ${ships.length} ships -> ${OUT_SHIPS_PATH}, ${equipment.length} equipment -> ${OUT_EQ_PATH}, ${mapCount} maps (${nodeCount} nodes) -> ${OUT_ENEMY_COMPS_PATH}, simulator worker -> ${SIM_VENDOR_OUT_DIR}`,
+    `Built master data: ${ships.length} ships -> ${OUT_SHIPS_PATH}, ${equipment.length} equipment -> ${OUT_EQ_PATH}, ${mapCount} maps (${nodeCount} nodes) -> ${OUT_ENEMY_COMPS_PATH}, ${edgeMapCount} maps -> ${OUT_MAP_EDGES_PATH}, simulator worker -> ${SIM_VENDOR_OUT_DIR}`,
   );
 }
 

@@ -449,7 +449,7 @@ export function OptimizerControls({
           disabled={isRunning || !mapHasLbas}
           aria-pressed={mapHasLbas && enableLbas}
           onClick={() => onEnableLbasChange(!enableLbas)}
-          title={mapHasLbas ? lbasConfig?.notes : 'LBAS is only available on 6-4, 6-5, 7-4, and 7-5'}
+          title={mapHasLbas ? lbasConfig?.notes : 'LBAS is only available on 6-4, 6-5, and 7-4'}
           style={getToggleChipStyle(mapHasLbas && enableLbas, isRunning || !mapHasLbas)}
         >
           <span>

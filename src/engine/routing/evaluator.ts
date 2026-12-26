@@ -32,6 +32,7 @@ export function summarizeFleet(ctx: FleetRoutingContext): FleetCompositionSummar
   let totalDrums = 0;
   let shipsWithDrums = 0;
   let totalDaihatsu = 0;
+  let shipsWithDaihatsu = 0;
   let shipsWithRadar = 0;
   let shipsWithSurfaceRadar = 0;
 
@@ -56,6 +57,7 @@ export function summarizeFleet(ctx: FleetRoutingContext): FleetCompositionSummar
     const daihatsu = ship.daihatsu ?? 0;
     if (daihatsu > 0) {
       totalDaihatsu += daihatsu;
+      shipsWithDaihatsu += 1;
     }
 
     if (ship.hasSurfaceRadar) {
@@ -85,6 +87,7 @@ export function summarizeFleet(ctx: FleetRoutingContext): FleetCompositionSummar
     totalDrums,
     shipsWithDrums,
     totalDaihatsu,
+    shipsWithDaihatsu,
     shipsWithRadar,
     shipsWithSurfaceRadar,
     bbClassCount,
@@ -129,7 +132,28 @@ export function evaluateRoute(
   ctx: FleetRoutingContext,
 ): RoutingEvaluation {
   const summary = summarizeFleet(ctx);
-  const bossSet = new Set<string>(mapDef.bossNodes);
+  if (mapDef.canSortie && !mapDef.canSortie(summary, ctx)) {
+    return {
+      mapId: mapDef.mapId,
+      summary,
+      bossReachProbability: 0,
+      guaranteedBoss: false,
+      routes: [
+        {
+          path: [mapDef.startNode],
+          probability: 1,
+          reachedBoss: false,
+          battleCount: 0,
+          notes: ['Fleet violates map sortie ship-type restrictions'],
+        },
+      ],
+    };
+  }
+
+  const activeBossNodes =
+    (ctx.phase !== undefined ? mapDef.bossNodesByPhase?.[ctx.phase] : undefined) ??
+    mapDef.bossNodes;
+  const bossSet = new Set<string>(activeBossNodes);
   const routes: RouteTrace[] = [];
 
   function traverse(
@@ -169,7 +193,9 @@ export function evaluateRoute(
       return;
     }
 
-    const matchedRule = node.branches.find((rule) => rule.when(summary, ctx));
+    const matchedRule = node.branches.find((rule) =>
+      rule.when(summary, ctx, visited),
+    );
     if (!matchedRule) {
       routes.push({
         path: nextPath,

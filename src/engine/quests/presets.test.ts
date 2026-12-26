@@ -180,7 +180,7 @@ describe('applyQuestToArchetypes', () => {
     expect(bm1Archs.some((a) => a.shipTypes.join(',') === 'CA,CA,CA,CVL,DD,DD')).toBe(true);
     for (const arch of bm1Archs) {
       expect(arch.requiresFast).toBe(true);
-      expect(arch.losRequirement).toEqual({ cn: 1, minLos: 34 });
+      expect(arch.losRequirement).toEqual({ cn: 1, minLos: 41 });
     }
 
     const bm7 = getQuestPreset('Bm7')!;

@@ -140,30 +140,23 @@ export const LBAS_MAP_CONFIGS: Readonly<Partial<Record<MapId, LbasMapConfig>>> =
   '6-4': {
     mapId: '6-4',
     bases: 1,
-    nodeDistances: { A: 4, B: 4, C: 5, D: 5, F: 5, I: 6, J: 7, K: 7, M: 8, N: 5 },
+    nodeDistances: { A: 1, B: 1, C: 3, D: 2, E: 2, F: 4, G: 3, H: 7, I: 6, J: 6, K: 7, L: 7, M: 8, N: 5 },
     defaultTargets: ['N'],
     notes: '1 sortie base; boss N requires radius 5.',
   },
   '6-5': {
     mapId: '6-5',
     bases: 2,
-    nodeDistances: { A: 2, B: 2, C: 3, D: 4, E: 4, F: 3, G: 5, H: 4, I: 4, J: 5, M: 5 },
+    nodeDistances: { A: 1, B: 1, C: 2, D: 3, E: 3, F: 2, G: 4, H: 4, I: 3, J: 4, K: 5, L: 5, M: 5 },
     defaultTargets: ['M'],
     notes: '2 sortie bases; boss M requires radius 5.',
   },
   '7-4': {
     mapId: '7-4',
     bases: 1,
-    nodeDistances: { A: 1, B: 2, E: 2, F: 2, H: 2, I: 3, J: 2, K: 3, L: 2, N: 3, P: 2 },
+    nodeDistances: { B: 7, C: 7, D: 6, E: 5, G: 4, H: 4, J: 3, K: 3, L: 3, M: 2, P: 2 },
     defaultTargets: ['P'],
     notes: '1 sortie base; boss P requires radius 2.',
-  },
-  '7-5': {
-    mapId: '7-5',
-    bases: 1,
-    nodeDistances: { B: 3, C: 4, D: 3, F: 5, J: 5, K: 6, M: 6, Q: 7, R: 7, T: 8 },
-    defaultTargets: ['T', 'Q', 'K'],
-    notes: 'Planning LBAS profile for 7-5 (bosses K/Q/T); distances are approximate.',
   },
 };
 
@@ -488,7 +481,7 @@ function resolveLbasTargetNode(
 }
 
 /**
- * Plans sortie LBAS squadrons for LBAS-enabled maps (`6-4`, `6-5`, `7-4`, `7-5`),
+ * Plans sortie LBAS squadrons for LBAS-enabled maps (`6-4`, `6-5`, `7-4`),
  * strictly excluding `usedEquipmentIds` and never reusing equipment across bases.
  */
 export function planLbas(params: PlanLbasParams): LbasPlan | null {

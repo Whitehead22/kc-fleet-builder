@@ -60,6 +60,8 @@ export interface FleetCompositionSummary {
   shipsWithDrums: number;
   /** Total Daihatsu / Landing Craft across fleet */
   totalDaihatsu: number;
+  /** Number of ships carrying at least 1 Daihatsu / Landing Craft */
+  shipsWithDaihatsu?: number;
   /** Number of ships carrying at least 1 Radar */
   shipsWithRadar: number;
   /** Number of ships carrying at least 1 Surface Radar */
@@ -90,7 +92,11 @@ export interface RoutingEdgeRule {
   /** Human-readable explanation of this branching condition (from Wiki/TsunKit) */
   description: string;
   /** Predicate returning true if this rule fires (evaluated top-to-bottom, first match wins) */
-  when: (summary: FleetCompositionSummary, ctx: FleetRoutingContext) => boolean;
+  when: (
+    summary: FleetCompositionSummary,
+    ctx: FleetRoutingContext,
+    visited?: ReadonlySet<string>,
+  ) => boolean;
   outcome: BranchOutcome;
 }
 
@@ -99,6 +105,8 @@ export interface MapNodeDef {
   kind: NodeKind;
   /** Default formation recommendation (1=Line Ahead, 2=Double Line, 3=Diamond, 4=Echelon, 5=Line Abreast, 6=Vanguard) */
   defaultFormation?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Whether this node is an active branching node (player selects next node) */
+  isActiveBranch?: boolean;
   /** Ordered branching rules evaluated top-to-bottom. Omit for terminal/boss nodes. */
   branches?: RoutingEdgeRule[];
 }
@@ -111,6 +119,10 @@ export interface MapRoutingDef {
   startNode: string;
   /** Boss / goal node IDs */
   bossNodes: string[];
+  /** Optional phase-specific boss node IDs for multi-gauge maps (e.g. 7-2, 7-3, 7-5) */
+  bossNodesByPhase?: Readonly<Record<number, readonly string[]>>;
+  /** Optional map sortie ship-type restriction check */
+  canSortie?: (summary: FleetCompositionSummary, ctx: FleetRoutingContext) => boolean;
   /** Whether map supports Striking Force (7 ships) or Combined Fleet */
   maxShips?: number;
   /** Optional default phase notes */

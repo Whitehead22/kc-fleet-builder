@@ -92,15 +92,25 @@ describe('lbasAndSupport', () => {
     }
   });
 
-  it('recognizes LBAS maps and returns null for non-LBAS maps like 2-5', async () => {
+  it('recognizes LBAS maps and returns null for non-LBAS maps like 2-5 and 7-5', async () => {
     const { catalog } = await loadMasterCatalog();
 
     expect(isLbasMap('2-5')).toBe(false);
     expect(isLbasMap('6-4')).toBe(true);
     expect(isLbasMap('6-5')).toBe(true);
     expect(isLbasMap('7-4')).toBe(true);
-    expect(isLbasMap('7-5')).toBe(true);
+    expect(isLbasMap('7-5')).toBe(false);
+    expect(LBAS_MAP_CONFIGS['7-5']).toBeUndefined();
     expect(LBAS_MAP_CONFIGS['6-5']?.bases).toBe(2);
+    expect(LBAS_MAP_CONFIGS['6-4']?.nodeDistances).toEqual({
+      A: 1, B: 1, C: 3, D: 2, E: 2, F: 4, G: 3, H: 7, I: 6, J: 6, K: 7, L: 7, M: 8, N: 5,
+    });
+    expect(LBAS_MAP_CONFIGS['6-5']?.nodeDistances).toEqual({
+      A: 1, B: 1, C: 2, D: 3, E: 3, F: 2, G: 4, H: 4, I: 3, J: 4, K: 5, L: 5, M: 5,
+    });
+    expect(LBAS_MAP_CONFIGS['7-4']?.nodeDistances).toEqual({
+      B: 7, C: 7, D: 6, E: 5, G: 4, H: 4, J: 3, K: 3, L: 3, M: 2, P: 2,
+    });
 
     const ownedEquipment: OwnedEquipment[] = [
       makeOwnedEq(101, 169, 0, 7),
@@ -109,14 +119,24 @@ describe('lbasAndSupport', () => {
       makeOwnedEq(104, 187, 0, 7),
     ];
 
-    const plan = planLbas({
-      mapId: '2-5',
-      routeNodes: ['B', 'E', 'I', 'O'],
-      ownedEquipment,
-      usedEquipmentIds: [],
-      catalog,
-    });
-    expect(plan).toBeNull();
+    expect(
+      planLbas({
+        mapId: '2-5',
+        routeNodes: ['B', 'E', 'I', 'O'],
+        ownedEquipment,
+        usedEquipmentIds: [],
+        catalog,
+      }),
+    ).toBeNull();
+    expect(
+      planLbas({
+        mapId: '7-5',
+        routeNodes: ['A', 'B', 'C', 'M', 'R', 'T'],
+        ownedEquipment,
+        usedEquipmentIds: [],
+        catalog,
+      }),
+    ).toBeNull();
   });
 
   it('plans 6-5 with 2 bases targeting M, respects distance 5, excludes used IDs, and emits SimLBASInput[]', async () => {
