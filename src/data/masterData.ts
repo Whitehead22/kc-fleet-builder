@@ -40,6 +40,11 @@ export interface MasterShip {
   readonly nextLevel: number | null;
   readonly alwaysOASW?: boolean;
   readonly canOASW?: boolean;
+  readonly hasBuiltInFD?: boolean;
+  readonly canZuiunCI?: boolean;
+  readonly attackSpecial?: number;
+  readonly excludeEquip?: Readonly<Record<string, readonly number[]>>;
+  readonly onlyEquip?: Readonly<Record<string, readonly number[]>>;
 }
 
 export interface MasterEquipment {
@@ -62,6 +67,11 @@ export interface MasterEquipment {
   readonly diveBomb: number;
   readonly range: number;
   readonly isFighterBomber?: boolean;
+  readonly isDCProjector?: boolean;
+  readonly isDCOnly?: boolean;
+  readonly isConcentratedAa?: boolean;
+  readonly isNightScout?: boolean;
+  readonly noRedT?: boolean;
 }
 
 export interface MasterDataCatalog {

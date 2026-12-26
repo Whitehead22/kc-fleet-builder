@@ -42,11 +42,31 @@ function splitRunsAcrossWorkers(totalRuns: number, workerCount: number): number[
 export class SimulatorPool {
   private readonly workerFactory: () => SimWorkerLike;
   private readonly concurrency: number;
+  private readonly reuseWorkers: boolean;
+  private readonly idleWorkers: SimWorkerLike[] = [];
   private readonly activeCancels = new Set<() => void>();
 
-  constructor(workerFactory: () => SimWorkerLike, concurrency = 4) {
+  constructor(
+    workerFactory: () => SimWorkerLike,
+    concurrency = 4,
+    options?: { reuseWorkers?: boolean },
+  ) {
     this.workerFactory = workerFactory;
     this.concurrency = Math.max(1, Math.floor(concurrency));
+    this.reuseWorkers = Boolean(options?.reuseWorkers);
+  }
+
+  private terminateIdleWorkers(): void {
+    while (this.idleWorkers.length > 0) {
+      const worker = this.idleWorkers.pop()!;
+      worker.onmessage = null;
+      worker.onerror = null;
+      try {
+        worker.terminate();
+      } catch {
+        // Ignore terminate failures
+      }
+    }
   }
 
   /**
@@ -60,14 +80,14 @@ export class SimulatorPool {
     const totalRuns = payload.numSim;
     const shards = splitRunsAcrossWorkers(totalRuns, this.concurrency);
 
-    const workers: SimWorkerLike[] = [];
+    const activeWorkers = new Set<SimWorkerLike>();
     const shardSummaries: SimulationSummary[] = [];
     let completedRuns = 0;
     let finishedShards = 0;
     let settled = false;
 
     const cleanupWorkers = (sendCancelSignal: boolean): void => {
-      for (const worker of workers) {
+      for (const worker of activeWorkers) {
         worker.onmessage = null;
         worker.onerror = null;
         if (sendCancelSignal) {
@@ -83,7 +103,7 @@ export class SimulatorPool {
           // Ignore terminate failures
         }
       }
-      workers.length = 0;
+      activeWorkers.clear();
     };
 
     let cancelFn: () => void = () => {};
@@ -110,13 +130,17 @@ export class SimulatorPool {
 
       for (const shardRuns of shards) {
         let worker: SimWorkerLike;
-        try {
-          worker = this.workerFactory();
-        } catch (error) {
-          failRun(error instanceof Error ? error : new Error(String(error)));
-          return;
+        if (this.reuseWorkers && this.idleWorkers.length > 0) {
+          worker = this.idleWorkers.pop()!;
+        } else {
+          try {
+            worker = this.workerFactory();
+          } catch (error) {
+            failRun(error instanceof Error ? error : new Error(String(error)));
+            return;
+          }
         }
-        workers.push(worker);
+        activeWorkers.add(worker);
 
         worker.onmessage = (event: SimWorkerMessageEvent): void => {
           if (settled) return;
@@ -150,16 +174,21 @@ export class SimulatorPool {
 
             worker.onmessage = null;
             worker.onerror = null;
-            try {
-              worker.terminate();
-            } catch {
-              // Ignore terminate failures
+            activeWorkers.delete(worker);
+
+            if (this.reuseWorkers) {
+              this.idleWorkers.push(worker);
+            } else {
+              try {
+                worker.terminate();
+              } catch {
+                // Ignore terminate failures
+              }
             }
 
             if (finishedShards === shards.length) {
               settled = true;
               this.activeCancels.delete(finalizeCancel);
-              workers.length = 0;
               resolve(mergeSimulationSummaries(shardSummaries));
             }
           }
@@ -203,12 +232,20 @@ export class SimulatorPool {
   }
 
   /**
-   * Cancels all currently running simulations in this pool.
+   * Cancels all currently running simulations in this pool and terminates idle workers.
    */
   cancel(): void {
     for (const cancel of Array.from(this.activeCancels)) {
       cancel();
     }
+    this.terminateIdleWorkers();
+  }
+
+  /**
+   * Cancels active simulations and terminates all pooled idle workers.
+   */
+  dispose(): void {
+    this.cancel();
   }
 }
 

@@ -410,11 +410,11 @@ export async function runTwoStageTournament(
     onProgress,
   } = params;
 
-  const stage1Candidates = Math.max(1, Math.floor(budget?.stage1Candidates ?? 10));
+  const stage1Candidates = Math.max(1, Math.floor(budget?.stage1Candidates ?? 24));
   const stage1Runs = Math.max(1, Math.floor(budget?.stage1Runs ?? 200));
-  const stage2TopN = Math.max(1, Math.floor(budget?.stage2TopN ?? 4));
-  const stage2Runs = Math.max(1, Math.floor(budget?.stage2Runs ?? 1500));
-  const maxLocalSwaps = Math.max(0, Math.floor(budget?.maxLocalSwaps ?? 6));
+  const stage2TopN = Math.max(1, Math.floor(budget?.stage2TopN ?? 6));
+  const stage2Runs = Math.max(1, Math.floor(budget?.stage2Runs ?? 1200));
+  const maxLocalSwaps = Math.max(0, Math.floor(budget?.maxLocalSwaps ?? 12));
 
   if (initialCandidates.length === 0) {
     onProgress?.({
@@ -482,8 +482,29 @@ export async function runTwoStageTournament(
     { candidatesEvaluated, totalSimRuns },
   );
 
-  // --- Stage 2a: Bounded Local Refinement ---
+  // --- Stage 2a: Up to 2-Round Greedy Hill-Climbing ---
   const refinedCandidates: VerifiedFleetCandidate[] = [];
+
+  const collectUnseenMutations = (
+    basePlan: FleetCandidatePlan,
+    limit: number,
+  ): TournamentMutation[] => {
+    if (limit <= 0) return [];
+    const customMutations = generateCustomMutations ? generateCustomMutations(basePlan) : [];
+    const defaultMutations = generateDefaultOrderAndFormationMutations(basePlan);
+
+    const collected: TournamentMutation[] = [];
+    const localSeen = new Set<string>();
+    for (const mutation of [...customMutations, ...defaultMutations]) {
+      if (collected.length >= limit) break;
+      if (validateCandidate && !validateCandidate(mutation.candidate)) continue;
+      const sig = fleetSignature(mutation.candidate);
+      if (evaluatedSignatures.has(sig) || localSeen.has(sig)) continue;
+      localSeen.add(sig);
+      collected.push(mutation);
+    }
+    return collected;
+  };
 
   if (maxLocalSwaps > 0) {
     const totalRefineBudget = stage2Seeds.length * maxLocalSwaps;
@@ -492,49 +513,58 @@ export async function runTwoStageTournament(
     for (let seedIdx = 0; seedIdx < stage2Seeds.length; seedIdx++) {
       const seed = stage2Seeds[seedIdx]!;
       let currentBest: VerifiedFleetCandidate = seed.entry;
+      let swapsUsed = 0;
 
-      const customMutations = generateCustomMutations
-        ? generateCustomMutations(seed.entry.candidate)
-        : [];
-      const defaultMutations = generateDefaultOrderAndFormationMutations(
-        seed.entry.candidate,
-      );
+      const evaluateRound = async (
+        mutations: readonly TournamentMutation[],
+        roundLabel: string,
+      ): Promise<boolean> => {
+        let improved = false;
+        for (const mutation of mutations) {
+          onProgress?.({
+            phase: 'stage2-refine',
+            completedSteps: refineStepsDone,
+            totalSteps: Math.max(totalRefineBudget, refineStepsDone + 1),
+            message: `Stage 2a ${roundLabel} refining seed ${seedIdx + 1}/${stage2Seeds.length}: ${mutation.description}`,
+          });
 
-      const candidateMutations: TournamentMutation[] = [];
-      const localSeen = new Set<string>();
-      for (const mutation of [...customMutations, ...defaultMutations]) {
-        if (candidateMutations.length >= maxLocalSwaps) break;
-        if (validateCandidate && !validateCandidate(mutation.candidate)) continue;
-        const sig = fleetSignature(mutation.candidate);
-        if (evaluatedSignatures.has(sig) || localSeen.has(sig)) continue;
-        localSeen.add(sig);
-        candidateMutations.push(mutation);
-      }
+          const config = buildSortieConfig(mutation.candidate, stage1Runs);
+          const simulation = await simRunner(config);
+          candidatesEvaluated += 1;
+          totalSimRuns += resolveSimRuns(simulation, stage1Runs);
+          evaluatedSignatures.add(fleetSignature(mutation.candidate));
+          refineStepsDone += 1;
+          swapsUsed += 1;
 
-      for (const mutation of candidateMutations) {
-        onProgress?.({
-          phase: 'stage2-refine',
-          completedSteps: refineStepsDone,
-          totalSteps: Math.max(totalRefineBudget, refineStepsDone + 1),
-          message: `Stage 2a refining seed ${seedIdx + 1}/${stage2Seeds.length}: ${mutation.description}`,
-        });
+          const mutatedVerified: VerifiedFleetCandidate = {
+            candidate: mutation.candidate,
+            simulation,
+            stage: 'refined',
+            paretoTags: [],
+          };
 
-        const config = buildSortieConfig(mutation.candidate, stage1Runs);
-        const simulation = await simRunner(config);
-        candidatesEvaluated += 1;
-        totalSimRuns += resolveSimRuns(simulation, stage1Runs);
-        evaluatedSignatures.add(fleetSignature(mutation.candidate));
-        refineStepsDone += 1;
+          if (improvesTargetMetric(mutatedVerified, currentBest, seed.targetMetric)) {
+            currentBest = mutatedVerified;
+            improved = true;
+          }
+        }
+        return improved;
+      };
 
-        const mutatedVerified: VerifiedFleetCandidate = {
-          candidate: mutation.candidate,
-          simulation,
-          stage: 'refined',
-          paretoTags: [],
-        };
+      // Round 1: explore neighborhood around initial seed
+      const round1Budget =
+        maxLocalSwaps >= 8 ? Math.ceil(maxLocalSwaps * 0.65) : maxLocalSwaps;
+      const round1Mutations = collectUnseenMutations(currentBest.candidate, round1Budget);
+      const round1Improved = await evaluateRound(round1Mutations, 'R1');
 
-        if (improvesTargetMetric(mutatedVerified, currentBest, seed.targetMetric)) {
-          currentBest = mutatedVerified;
+      // Round 2: if Round 1 found an improvement and budget remains, climb from new best
+      if (round1Improved && swapsUsed < maxLocalSwaps) {
+        const round2Mutations = collectUnseenMutations(
+          currentBest.candidate,
+          maxLocalSwaps - swapsUsed,
+        );
+        if (round2Mutations.length > 0) {
+          await evaluateRound(round2Mutations, 'R2');
         }
       }
 

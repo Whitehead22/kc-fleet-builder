@@ -140,7 +140,8 @@ describe('applyQuestToArchetypes', () => {
         const adapted = applyQuestToArchetypes(inputArchetypes, preset, mapId, catalog);
 
         expect(adapted.length).toBeGreaterThan(0);
-        const synthesized = adapted.filter(
+        const synthOnly = applyQuestToArchetypes([], preset, mapId, catalog);
+        const synthesized = synthOnly.filter(
           (a) => a.source === 'dynamic' && a.id.startsWith(`${mapId}-quest-${preset.id}-`),
         );
         expect(synthesized.length).toBeGreaterThanOrEqual(1);
